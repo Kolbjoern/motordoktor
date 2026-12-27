@@ -5,8 +5,10 @@
   "status.disconnected": "Not connected",
   "status.connecting": "Connecting …",
   "status.connected": "Connected: emulator at {address}",
+  "status.demo": "DEMO: made-up car",
   "status.disconnecting": "Disconnecting …",
   "action.connect": "Connect",
+  "action.demo": "Try demo",
   "action.disconnect": "Disconnect",
   "action.cancel": "Cancel",
   "action.read_codes": "Read fault codes",
@@ -17,6 +19,7 @@
   "codes.found.one": "1 fault code found at {time}.",
   "codes.found.many": "{count} fault codes found at {time}.",
   "codes.none": "No fault codes found at {time}.",
+  "codes.demo": "DEMO: made-up fault codes, not from a car.",
   "codes.incomplete": "The reading is incomplete. There may be more fault codes.",
   "codes.scope": "Only covers standard OBD-II, not ABS, airbag and similar.",
   "codes.column.code": "Code",
@@ -37,5 +40,6 @@
   "settings.emulator_host": "Emulator address",
   "settings.emulator_port": "Emulator port",
   "settings.connection_note": "A new address is used the next time you connect.",
+  "settings.version": "Version {version}",
   "settings.not_saved": "The settings could not be saved."
 }

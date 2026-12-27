@@ -2,10 +2,12 @@
 
 import contextlib
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from motordoktor.adapter.elm327 import CancelledError, Elm327
 from motordoktor.connection.base import Connection, ConnectionLostError
+from motordoktor.connection.demo import DemoConnection
 from motordoktor.connection.log import CommunicationLog
 from motordoktor.connection.tcp import TcpConnection
 from motordoktor.diagnostics.codes import CodesByUnit, read_stored_codes
@@ -35,10 +37,19 @@ class Session:
 
     def connect(self, host: str, port: int) -> Failure | None:
         """Connect and find the car. Returns None when it works."""
+        return self._connect(f"tcp {host}:{port}", lambda log: TcpConnection(host, port, log))
+
+    def connect_demo(self) -> Failure | None:
+        """Connect to the made-up car. The log is marked as a demo."""
+        return self._connect("demo", DemoConnection)
+
+    def _connect(
+        self, description: str, open_connection: Callable[[CommunicationLog], Connection]
+    ) -> Failure | None:
         self.close()
         try:
-            self._log = CommunicationLog(self._log_directory, f"tcp {host}:{port}")
-            self._connection = TcpConnection(host, port, self._log)
+            self._log = CommunicationLog(self._log_directory, description)
+            self._connection = open_connection(self._log)
             adapter = Elm327(self._connection, self._cancelled.is_set)
             adapter.set_up()
             failure = adapter.find_car()

@@ -53,6 +53,7 @@ ACTIONS = {
 
 class MainWindow(QMainWindow):
     _connect_requested = Signal(str, int)
+    _demo_requested = Signal()
     _read_requested = Signal()
     _disconnect_requested = Signal()
 
@@ -63,15 +64,19 @@ class MainWindow(QMainWindow):
         self._translate = Translator(self._settings.language)
         self.state = State.DISCONNECTED
         self._address = ""
+        self._is_demo = False
         self._problem: tuple[str, str] | None = None  # text key and address
 
         self.status = QLabel()
         self.connect_button = QPushButton()
         self.connect_button.clicked.connect(self._toggle_connection)
+        self.demo_button = QPushButton()
+        self.demo_button.clicked.connect(self._connect_demo)
         bar = named(QFrame(), "bar")
         bar_layout = QHBoxLayout(bar)
         bar_layout.setContentsMargins(20, 10, 20, 10)
         bar_layout.addWidget(self.status, 1)
+        bar_layout.addWidget(self.demo_button)
         bar_layout.addWidget(self.connect_button)
 
         self.problem = named(QLabel(wordWrap=True), "problem")
@@ -109,6 +114,7 @@ class MainWindow(QMainWindow):
         self._worker = Worker(data_directory / "logs")
         self._worker.moveToThread(self._thread)
         self._connect_requested.connect(self._worker.connect_to)
+        self._demo_requested.connect(self._worker.connect_to_demo)
         self._read_requested.connect(self._worker.read_codes)
         self._disconnect_requested.connect(self._worker.disconnect_now)
         self._worker.connected.connect(self._on_connected)
@@ -134,6 +140,7 @@ class MainWindow(QMainWindow):
         if self.state is State.DISCONNECTED:
             host, port = self._settings.emulator_host, self._settings.emulator_port
             self._address = f"{host}:{port}"
+            self._is_demo = False
             self._set_state(State.CONNECTING)
             self._connect_requested.emit(host, port)
         else:
@@ -141,8 +148,14 @@ class MainWindow(QMainWindow):
             self._worker.cancel()
             self._disconnect_requested.emit()
 
+    def _connect_demo(self) -> None:
+        self._problem = None
+        self._is_demo = True
+        self._set_state(State.CONNECTING)
+        self._demo_requested.emit()
+
     def _read_codes(self) -> None:
-        self.codes_page.show_reading()
+        self.codes_page.show_reading(self._is_demo)
         self._read_requested.emit()
 
     @Slot()
@@ -154,7 +167,7 @@ class MainWindow(QMainWindow):
     def _on_connecting_failed(self, failure: Failure | None) -> None:
         if self.state is not State.CONNECTING:
             return
-        if failure is None:
+        if failure is None or self._is_demo:
             key = "failure.unexpected"
         elif isinstance(failure, Disconnected):
             key = "failure.cannot_connect"
@@ -180,10 +193,15 @@ class MainWindow(QMainWindow):
         self._show_state()
 
     def _show_state(self) -> None:
-        text = self._translate(f"status.{self.state.name.lower()}", address=self._address)
+        key = f"status.{self.state.name.lower()}"
+        if self.state is State.CONNECTED and self._is_demo:
+            key = "status.demo"
+        text = self._translate(key, address=self._address)
         self.status.setText(f"{SYMBOLS[self.state]}  {text}")
         self.connect_button.setText(self._translate(ACTIONS[self.state]))
         self.connect_button.setEnabled(self.state is not State.DISCONNECTING)
+        self.demo_button.setText(self._translate("action.demo"))
+        self.demo_button.setVisible(self.state is State.DISCONNECTED)
         if self._problem:
             key, address = self._problem
             self.problem.setText("⚠  " + self._translate(key, address=address))

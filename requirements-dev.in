@@ -4,6 +4,7 @@
 ELM327-emulator
 mypy
 pip-tools
+pyinstaller
 pytest
 pytest-qt
 ruff

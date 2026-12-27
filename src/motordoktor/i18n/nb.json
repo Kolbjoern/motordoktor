@@ -5,8 +5,10 @@
   "status.disconnected": "Frakoblet",
   "status.connecting": "Kobler til …",
   "status.connected": "Tilkoblet: emulator på {address}",
+  "status.demo": "DEMO: oppdiktet bil",
   "status.disconnecting": "Kobler fra …",
   "action.connect": "Koble til",
+  "action.demo": "Prøv demo",
   "action.disconnect": "Koble fra",
   "action.cancel": "Avbryt",
   "action.read_codes": "Les feilkoder",
@@ -17,6 +19,7 @@
   "codes.found.one": "1 feilkode funnet kl. {time}.",
   "codes.found.many": "{count} feilkoder funnet kl. {time}.",
   "codes.none": "Ingen feilkoder funnet kl. {time}.",
+  "codes.demo": "DEMO: oppdiktede feilkoder, ikke fra en bil.",
   "codes.incomplete": "Lesingen er ufullstendig. Det kan finnes flere feilkoder.",
   "codes.scope": "Gjelder bare standard OBD-II, ikke ABS, airbag og lignende.",
   "codes.column.code": "Kode",
@@ -37,5 +40,6 @@
   "settings.emulator_host": "Emulatorens adresse",
   "settings.emulator_port": "Emulatorens port",
   "settings.connection_note": "Ny adresse brukes neste gang du kobler til.",
+  "settings.version": "Versjon {version}",
   "settings.not_saved": "Innstillingene kunne ikke lagres."
 }

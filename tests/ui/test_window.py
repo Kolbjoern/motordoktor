@@ -6,6 +6,7 @@ from PySide6.QtCore import QElapsedTimer, QTimer
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
+from motordoktor import __version__
 from motordoktor.services.settings import Settings
 from motordoktor.ui.main_window import MainWindow, State
 from tests.helpers import HANG_UP, SILENCE, FakeAdapter
@@ -56,6 +57,27 @@ def test_connect_read_and_disconnect(qtbot: QtBot, window: MainWindow) -> None:
     qtbot.waitUntil(lambda: window.state is State.DISCONNECTED)
     assert codes(window) == ["P0143", "P0196", "P0234"]  # what was read is kept
     assert not window.codes_page.button.isEnabled()
+
+
+def test_demo_is_always_marked(qtbot: QtBot, window: MainWindow, server: FakeAdapter) -> None:
+    window.demo_button.click()
+    qtbot.waitUntil(lambda: window.state is State.CONNECTED)
+    assert "DEMO" in window.status.text()
+    assert not window.demo_button.isVisible()
+    assert "DEMO" in read(qtbot, window)
+    assert codes(window) == ["P0401", "P2463", "P0671", "U0100"]
+    window.connect_button.click()
+    qtbot.waitUntil(lambda: window.state is State.DISCONNECTED)
+    assert "DEMO" in window.codes_page.status.text()  # the codes are still shown
+    assert server.received == []
+
+    connect(qtbot, window)
+    assert "DEMO" not in window.status.text()
+    assert "DEMO" not in read(qtbot, window)
+
+
+def test_version_is_shown(window: MainWindow) -> None:
+    assert __version__ in window.settings_page.version.text()
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,8 @@
 # Motordoktor
 
 A desktop program for reading car diagnostics through OBD-II. Under development: it can read
-stored fault codes from an emulated car, but not from a real one yet, and has no installer.
+stored fault codes from an emulated car, but not from a real one yet, and has no installer. A demo
+mode with a made-up car is built in.
 
 ## Development
 
@@ -26,6 +27,17 @@ another. Without codes, the car has none.
 ```
 
 Settings and communication logs are stored in `~/.local/share/motordoktor/`.
+
+Build the program package, and start it the way an installed program starts:
+
+```sh
+.venv/bin/python tools/build_package.py
+python3 dist/launcher.py
+```
+
+The launcher unpacks the package to `~/.local/share/motordoktor-app/`. It does not unpack a version
+that is already there, so delete `versions/` in that folder to try a new build of the same version.
+A package built on a new Linux system may not start on an older one.
 
 Run the checks:
 

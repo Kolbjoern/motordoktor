@@ -30,6 +30,9 @@ addopts = ["--strict-markers", "--strict-config"]
 [tool.ruff]
 line-length = 100
 
+[tool.ruff.per-file-target-version]
+"launcher/*.py" = "py310"  # runs with the system's Python, see the file
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "RUF"]
 
@@ -37,7 +40,7 @@ select = ["E", "F", "W", "I", "B", "UP", "RUF"]
 strict = true
 explicit_package_bases = true
 mypy_path = "src"
-files = ["src", "tools", "tests"]
+files = ["src", "launcher", "packaging/start.py", "tools", "tests"]
 
 [[tool.mypy.overrides]]
 module = "elm.*"

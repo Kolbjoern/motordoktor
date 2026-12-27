@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from motordoktor import __version__
 from motordoktor.i18n.translator import Translator
 from motordoktor.services.settings import THEMES, Settings
 from motordoktor.ui.theme import named
@@ -40,6 +41,7 @@ class SettingsPage(QWidget):
         self.port.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         self.port.setValue(settings.emulator_port)
         self._note = named(QLabel(wordWrap=True), "note")
+        self.version = named(QLabel(), "note")
         self.problem = QLabel(wordWrap=True)
         self.problem.hide()
 
@@ -69,6 +71,7 @@ class SettingsPage(QWidget):
         layout.addWidget(self._note)
         layout.addWidget(self.problem)
         layout.addStretch()
+        layout.addWidget(self.version)
         self.retranslate()
 
         self.language.currentIndexChanged.connect(self._store)
@@ -83,6 +86,7 @@ class SettingsPage(QWidget):
         for index, theme in enumerate(THEMES):
             self.theme.setItemText(index, self._translate(f"settings.theme.{theme}"))
         self._note.setText(self._translate("settings.connection_note"))
+        self.version.setText(self._translate("settings.version", version=__version__))
         self.problem.setText(self._translate("settings.not_saved"))
 
     def _store(self) -> None:
