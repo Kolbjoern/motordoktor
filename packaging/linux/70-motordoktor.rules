@@ -1,0 +1,13 @@
+# Gives the logged-in user access to the serial port of common USB adapters.
+# The name must sort before 73-seat-late.rules, which is where "uaccess" takes effect.
+ACTION=="remove", GOTO="motordoktor_end"
+SUBSYSTEM!="tty", GOTO="motordoktor_end"
+# FTDI
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001|6010|6011|6014|6015", TAG+="uaccess"
+# Silicon Labs CP210x
+ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60|ea70", TAG+="uaccess"
+# QinHeng CH340 and CH341
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="5523|7523", TAG+="uaccess"
+# Prolific PL2303
+ATTRS{idVendor}=="067b", ATTRS{idProduct}=="2303", TAG+="uaccess"
+LABEL="motordoktor_end"

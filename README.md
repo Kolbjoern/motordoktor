@@ -39,6 +39,14 @@ The launcher unpacks the package to `~/.local/share/motordoktor-app/`. It does n
 that is already there, so delete `versions/` in that folder to try a new build of the same version.
 A package built on a new Linux system may not start on an older one.
 
+Build the `.deb` in the fixed Ubuntu 22.04 environment, and check it on clean systems. This needs
+Podman or Docker:
+
+```sh
+packaging/linux/build.sh
+tests/package/check_deb.sh
+```
+
 Run the checks:
 
 ```sh

@@ -7,7 +7,9 @@
 altgraph==0.17.5 \
     --hash=sha256:c87b395dd12fabde9c99573a9749d67da8d29ef9de0125c7f536699b4a9bc9e7 \
     --hash=sha256:f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597
-    # via pyinstaller
+    # via
+    #   -r requirements-build.txt
+    #   pyinstaller
 ast-serialize==0.13.1 \
     --hash=sha256:02686b281ec9b8e9614f6f0db27e12e4cac515f336c5d05b678bc9eb73ff2af5 \
     --hash=sha256:032b09d86c785c3984e975378b7861f2a68ac44e22ba7b07b93a536b2524eeb8 \
@@ -289,6 +291,7 @@ packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
     --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
     # via
+    #   -r requirements-build.txt
     #   build
     #   pyinstaller
     #   pyinstaller-hooks-contrib
@@ -333,11 +336,13 @@ pyinstaller==6.22.3 \
     --hash=sha256:a2b6fc26601e8c2596c3d54981566934a3382e85d05d0fe91b55b6a8dcc6b282 \
     --hash=sha256:ea240b5dfa831ff673c97505eee0ec24670bccf71396c83109440348944c83d0 \
     --hash=sha256:f82d0fb89f21c3ed6f482ee16f341bc59e8a31dbabb9bae9ef04e53ade4dc0d9
-    # via -r requirements-dev.in
+    # via -r requirements-build.txt
 pyinstaller-hooks-contrib==2026.11 \
     --hash=sha256:20709535dc4e30d19b1767097ce622f40e12c3112b88d084a1289d01f1183f1b \
     --hash=sha256:f7e95f6fccc8a7120464fb3cd2bcaad8e89009665290cedb1e72231fc0314de8
-    # via pyinstaller
+    # via
+    #   -r requirements-build.txt
+    #   pyinstaller
 pyproject-hooks==1.3.3 \
     --hash=sha256:5fc53fdac9f7bd63fbcdc868fb5f90b4784d78a53a3d3388cd738b807441a20b \
     --hash=sha256:defda19b854fa0d3bd4f76ea4ddcba8abd7dcfcdd585a6690ade050744fc5f43
@@ -348,7 +353,7 @@ pyserial==3.5 \
     --hash=sha256:3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb \
     --hash=sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0
     # via
-    #   -r requirements.txt
+    #   -r requirements-build.txt
     #   elm327-emulator
     #   obd
 pyside6-essentials==6.12.1 \
@@ -357,7 +362,7 @@ pyside6-essentials==6.12.1 \
     --hash=sha256:5a7896a4778b44305181a25770edd324d6177ca89a984ec8d2327285b8e2cbcd \
     --hash=sha256:a00502f8690532b30eb5a40fc2b9268cb43448c668030812f29b542c09f5cec2 \
     --hash=sha256:b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea
-    # via -r requirements.txt
+    # via -r requirements-build.txt
 pytest==9.2.0 \
     --hash=sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588 \
     --hash=sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b
@@ -476,7 +481,7 @@ shiboken6==6.12.1 \
     --hash=sha256:d03e14ac31e1c14929ac3962120000165a14d87ffef518c6b06457786c1b6f03 \
     --hash=sha256:dfaa78c84515c0ca6c960092e0482e92792073020afaa986e6ac5d4e35fb4cab
     # via
-    #   -r requirements.txt
+    #   -r requirements-build.txt
     #   pyside6-essentials
 types-pyserial==3.5.0.20261227 \
     --hash=sha256:4dfcfac072a36b61dc33a499cde2f7657591bf534c13b16d3f1d1db75bd4065f \
@@ -505,5 +510,6 @@ setuptools==84.2.1 \
     --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
     # via
+    #   -r requirements-build.txt
     #   pip-tools
     #   pyinstaller

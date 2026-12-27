@@ -1,5 +1,6 @@
-# Libraries the program needs. After a change, update both lock files:
+# Libraries the program needs. After a change, update all lock files:
 #   pip-compile --generate-hashes --strip-extras requirements.in
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras requirements-build.in
 #   pip-compile --generate-hashes --allow-unsafe --strip-extras requirements-dev.in
 PySide6-Essentials
 pyserial

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Motordoktor
+Comment=Read fault codes from a car
+Comment[nb]=Les feilkoder fra en bil
+Exec=/usr/bin/python3 -I /opt/motordoktor/launcher.py
+Icon=motordoktor
+Terminal=false
+Categories=Utility;
+Keywords=OBD;OBD2;car;bil;feilkoder;
+StartupWMClass=motordoktor

@@ -1,0 +1,12 @@
+Package: motordoktor
+Version: {version}
+Architecture: amd64
+Maintainer: Motordoktor <Kolbjoern@users.noreply.github.com>
+Installed-Size: {size}
+Depends: python3 (>= 3.10), libc6 (>= 2.35), libdbus-1-3, libegl1, libfontconfig1, libgl1, libglib2.0-0 | libglib2.0-0t64, libx11-6, libx11-xcb1, libxcb1, libxkbcommon0
+Recommends: zenity | kdialog
+Section: utils
+Priority: optional
+Homepage: https://github.com/Kolbjoern/motordoktor
+Description: Reads car diagnostics through OBD-II
+ Reads fault codes from cars with a USB adapter. Has a demo mode that needs no car.

@@ -1,0 +1,4 @@
+# What the package is built with, together with the libraries in requirements.txt. Nothing that is
+# for development only may be added here.
+-r requirements.txt
+pyinstaller

@@ -1,10 +1,9 @@
-# Tools for development only, together with the libraries in requirements.txt.
+# Tools for development only, together with the libraries in requirements-build.txt.
 # ELM327-emulator has a non-commercial licence and must never be included in a package.
--r requirements.txt
+-r requirements-build.txt
 ELM327-emulator
 mypy
 pip-tools
-pyinstaller
 pytest
 pytest-qt
 ruff

@@ -5,7 +5,8 @@
 - Demo mode with a made-up car, always marked DEMO.
 - The version number is shown in the settings.
 - A launcher that unpacks and starts the right version, and explains it if the program stops.
-- A tool that builds the program package.
+- An installation package (`.deb`) for Ubuntu, Mint and Debian, built in a fixed environment, with a
+  menu entry and access to common USB adapters. The licences of everything in it are included.
 
 ## 0.1.0
 
