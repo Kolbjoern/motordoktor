@@ -1,6 +1,10 @@
-# Tools for development only. After a change, update the lock file:
-#   pip-compile --generate-hashes --allow-unsafe --strip-extras requirements-dev.in
+# Tools for development only, together with the libraries in requirements.txt.
+# ELM327-emulator has a non-commercial licence and must never be included in a package.
+-r requirements.txt
+ELM327-emulator
 mypy
 pip-tools
 pytest
+pytest-qt
 ruff
+types-pyserial

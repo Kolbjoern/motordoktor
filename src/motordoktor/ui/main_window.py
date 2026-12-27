@@ -1,0 +1,211 @@
+"""The main window: status bar at the top, pages to the left, content to the right."""
+
+from enum import Enum, auto
+from pathlib import Path
+from typing import override
+
+from PySide6.QtCore import QThread, Signal, Slot
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMainWindow,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from motordoktor.diagnostics.codes import CodesByUnit
+from motordoktor.diagnostics.results import Disconnected, Failure
+from motordoktor.i18n.translator import Translator
+from motordoktor.services.settings import Settings
+from motordoktor.ui.codes_page import FAILURE_TEXTS, CodesPage
+from motordoktor.ui.settings_page import SettingsPage
+from motordoktor.ui.theme import apply_theme, named
+from motordoktor.ui.worker import Worker
+
+
+class State(Enum):
+    DISCONNECTED = auto()
+    CONNECTING = auto()
+    CONNECTED = auto()
+    DISCONNECTING = auto()
+
+
+# The symbol, so that colour or text alone is never the only signal
+SYMBOLS = {
+    State.DISCONNECTED: "○",
+    State.CONNECTING: "◌",
+    State.CONNECTED: "●",
+    State.DISCONNECTING: "◌",
+}
+ACTIONS = {
+    State.DISCONNECTED: "action.connect",
+    State.CONNECTING: "action.cancel",
+    State.CONNECTED: "action.disconnect",
+    State.DISCONNECTING: "action.disconnect",
+}
+
+
+class MainWindow(QMainWindow):
+    _connect_requested = Signal(str, int)
+    _read_requested = Signal()
+    _disconnect_requested = Signal()
+
+    def __init__(self, data_directory: Path) -> None:
+        super().__init__()
+        self._settings_path = data_directory / "settings.json"
+        self._settings = Settings.load(self._settings_path)
+        self._translate = Translator(self._settings.language)
+        self.state = State.DISCONNECTED
+        self._address = ""
+        self._problem: tuple[str, str] | None = None  # text key and address
+
+        self.status = QLabel()
+        self.connect_button = QPushButton()
+        self.connect_button.clicked.connect(self._toggle_connection)
+        bar = named(QFrame(), "bar")
+        bar_layout = QHBoxLayout(bar)
+        bar_layout.setContentsMargins(20, 10, 20, 10)
+        bar_layout.addWidget(self.status, 1)
+        bar_layout.addWidget(self.connect_button)
+
+        self.problem = named(QLabel(wordWrap=True), "problem")
+        self.problem.setContentsMargins(28, 16, 28, 0)
+
+        self.navigation = named(QListWidget(), "navigation")
+        self.navigation.setFixedWidth(210)
+        self.navigation.addItems(["", ""])
+        self.codes_page = CodesPage(self._translate)
+        self.settings_page = SettingsPage(self._translate, self._settings)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self.codes_page)
+        self.pages.addWidget(self.settings_page)
+        self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.navigation.setCurrentRow(0)
+
+        content = QVBoxLayout()
+        content.setSpacing(0)
+        content.addWidget(self.problem)
+        content.addWidget(self.pages, 1)
+        body = QHBoxLayout()
+        body.setSpacing(0)
+        body.addWidget(self.navigation)
+        body.addLayout(content, 1)
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(bar)
+        layout.addLayout(body, 1)
+        self.setCentralWidget(central)
+        self.resize(1100, 680)
+
+        self._thread = QThread(self)
+        self._worker = Worker(data_directory / "logs")
+        self._worker.moveToThread(self._thread)
+        self._connect_requested.connect(self._worker.connect_to)
+        self._read_requested.connect(self._worker.read_codes)
+        self._disconnect_requested.connect(self._worker.disconnect_now)
+        self._worker.connected.connect(self._on_connected)
+        self._worker.connecting_failed.connect(self._on_connecting_failed)
+        self._worker.codes_read.connect(self._on_codes_read)
+        self._worker.disconnected.connect(self._on_disconnected)
+        self._thread.start()
+
+        self.codes_page.read_requested.connect(self._read_codes)
+        self.settings_page.changed.connect(self._apply_settings)
+        self._apply_appearance()
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._worker.cancel()
+        self._disconnect_requested.emit()
+        self._thread.quit()  # after everything already waiting in the thread
+        self._thread.wait()
+        super().closeEvent(event)
+
+    def _toggle_connection(self) -> None:
+        self._problem = None
+        if self.state is State.DISCONNECTED:
+            host, port = self._settings.emulator_host, self._settings.emulator_port
+            self._address = f"{host}:{port}"
+            self._set_state(State.CONNECTING)
+            self._connect_requested.emit(host, port)
+        else:
+            self._set_state(State.DISCONNECTING)
+            self._worker.cancel()
+            self._disconnect_requested.emit()
+
+    def _read_codes(self) -> None:
+        self.codes_page.show_reading()
+        self._read_requested.emit()
+
+    @Slot()
+    def _on_connected(self) -> None:
+        if self.state is State.CONNECTING:  # and not cancelled in the meantime
+            self._set_state(State.CONNECTED)
+
+    @Slot(object)
+    def _on_connecting_failed(self, failure: Failure | None) -> None:
+        if self.state is not State.CONNECTING:
+            return
+        if failure is None:
+            key = "failure.unexpected"
+        elif isinstance(failure, Disconnected):
+            key = "failure.cannot_connect"
+        else:
+            key = FAILURE_TEXTS[type(failure)]
+        self._problem = (key, self._address)
+        self._set_state(State.DISCONNECTED)
+
+    @Slot(object)
+    def _on_codes_read(self, result: CodesByUnit | Failure | None) -> None:
+        self.codes_page.show_result(result)
+        self.codes_page.set_ready(self.state is State.CONNECTED)
+
+    @Slot()
+    def _on_disconnected(self) -> None:
+        if self.state is State.CONNECTING:  # a late message about the previous connection
+            return
+        self._set_state(State.DISCONNECTED)
+
+    def _set_state(self, state: State) -> None:
+        self.state = state
+        self.codes_page.set_ready(state is State.CONNECTED)
+        self._show_state()
+
+    def _show_state(self) -> None:
+        text = self._translate(f"status.{self.state.name.lower()}", address=self._address)
+        self.status.setText(f"{SYMBOLS[self.state]}  {text}")
+        self.connect_button.setText(self._translate(ACTIONS[self.state]))
+        self.connect_button.setEnabled(self.state is not State.DISCONNECTING)
+        if self._problem:
+            key, address = self._problem
+            self.problem.setText("⚠  " + self._translate(key, address=address))
+        self.problem.setVisible(self._problem is not None)
+
+    def _apply_settings(self) -> None:
+        self._translate.set_language(self._settings.language)
+        self._apply_appearance()
+        try:
+            self._settings.save(self._settings_path)
+        except OSError:
+            self.settings_page.problem.show()
+        else:
+            self.settings_page.problem.hide()
+
+    def _apply_appearance(self) -> None:
+        application = QApplication.instance()
+        assert isinstance(application, QApplication)
+        apply_theme(application, self._settings.theme)
+        self.setWindowTitle(self._translate("app.name"))
+        for row, key in enumerate(("nav.codes", "nav.settings")):
+            self.navigation.item(row).setText(self._translate(key))
+        self.codes_page.retranslate()
+        self.settings_page.retranslate()
+        self._show_state()

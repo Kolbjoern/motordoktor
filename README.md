@@ -1,7 +1,7 @@
 # Motordoktor
 
-A desktop program for reading car diagnostics through OBD-II. Under development, and there is
-nothing to install yet.
+A desktop program for reading car diagnostics through OBD-II. Under development: it can read
+stored fault codes from an emulated car, but not from a real one yet, and has no installer.
 
 ## Development
 
@@ -10,11 +10,22 @@ Requires Python 3.13 or newer. Run once after cloning:
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements-dev.txt
+.venv/bin/pip install --no-deps --no-build-isolation -e .
 git config core.hooksPath tools/hooks
 ```
 
 Then create `~/.config/motordoktor/private-data.txt` with VINs and registration numbers that must
 never be published, one per line. Commits are stopped if the file is missing.
+
+Start an emulated car in one terminal, with the fault codes it should have, and the program in
+another. Without codes, the car has none.
+
+```sh
+.venv/bin/python tests/emulator/run_emulator.py 0133 2002 C100
+.venv/bin/motordoktor
+```
+
+Settings and communication logs are stored in `~/.local/share/motordoktor/`.
 
 Run the checks:
 
@@ -34,4 +45,5 @@ Made-up VINs are stopped too. In tests, put them together from parts.
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). ELM327-emulator is used for testing only. Its licence does not allow commercial
+use, and it is never included in the program.

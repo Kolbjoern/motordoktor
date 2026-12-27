@@ -1,15 +1,30 @@
 [project]
 name = "motordoktor"
-version = "0.0.0"
+dynamic = ["version"]
 description = "Desktop program for reading car diagnostics through OBD-II"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
+dependencies = ["PySide6-Essentials", "pyserial"]
+
+[project.gui-scripts]
+motordoktor = "motordoktor.app:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = { attr = "motordoktor.__version__" }
+
+[tool.setuptools.package-data]
+motordoktor = ["i18n/*.json", "ui/icons/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "src"]
+qt_api = "pyside6"
 addopts = ["--strict-markers", "--strict-config"]
 
 [tool.ruff]
@@ -21,4 +36,10 @@ select = ["E", "F", "W", "I", "B", "UP", "RUF"]
 [tool.mypy]
 strict = true
 explicit_package_bases = true
-files = ["tools", "tests"]
+mypy_path = "src"
+files = ["src", "tools", "tests"]
+
+[[tool.mypy.overrides]]
+module = "elm.*"
+ignore_missing_imports = true
+follow_imports = "skip"

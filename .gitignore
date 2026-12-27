@@ -12,6 +12,9 @@
 # Approved, anonymised test data
 !/tests/fixtures/**/*.jsonl
 
+# Written by ELM327-emulator
+/elm.log
+
 # Signing keys
 *.key
 *.pem
