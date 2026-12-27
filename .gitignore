@@ -1,2 +1,28 @@
 # Local planning document, not published
 /PLAN.md
+
+# User data. May contain VINs and registration numbers
+*.db
+*.db-*
+*.sqlite*
+*.jsonl
+/logs/
+/backups/
+/reports/
+# Approved, anonymised test data
+!/tests/fixtures/**/*.jsonl
+
+# Signing keys
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+/.venv/
+/build/
+/dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

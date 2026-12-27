@@ -1,0 +1,24 @@
+[project]
+name = "motordoktor"
+version = "0.0.0"
+description = "Desktop program for reading car diagnostics through OBD-II"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers", "--strict-config"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF"]
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+files = ["tools", "tests"]

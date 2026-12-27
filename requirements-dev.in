@@ -1,0 +1,6 @@
+# Tools for development only. After a change, update the lock file:
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras requirements-dev.in
+mypy
+pip-tools
+pytest
+ruff
