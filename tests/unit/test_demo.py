@@ -7,7 +7,7 @@ from motordoktor.diagnostics.vehicle import VehicleInfo
 from motordoktor.services.session import Session
 from tests.helpers import read_log, read_stored, sent
 
-EXPECTED = {"7E8": Value(("P0401", "P2463", "P0671")), "7E9": Value(("U0100",))}
+EXPECTED = {"7E8": Value(("P0401", "P2463", "P0671", "P1351")), "7E9": Value(("U0100", "U0FFF"))}
 
 
 def test_demo_codes_go_the_normal_way(tmp_path: Path) -> None:

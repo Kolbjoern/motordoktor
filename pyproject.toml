@@ -19,7 +19,7 @@ build-backend = "setuptools.build_meta"
 version = { attr = "motordoktor.__version__" }
 
 [tool.setuptools.package-data]
-motordoktor = ["i18n/*.json", "ui/icons/*.svg"]
+motordoktor = ["data/*.json", "i18n/*.json", "ui/icons/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -43,6 +43,6 @@ mypy_path = "src"
 files = ["src", "launcher", "packaging/start.py", "tools", "tests"]
 
 [[tool.mypy.overrides]]
-module = "elm.*"
+module = ["elm.*", "yaml"]
 ignore_missing_imports = true
 follow_imports = "skip"

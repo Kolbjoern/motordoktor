@@ -62,7 +62,7 @@ def test_replay_is_always_marked(qtbot: QtBot, window: MainWindow) -> None:
     assert "REPLAY" in window.status.text() and "DEMO" in window.status.text()
     assert window.pages.currentWidget() is window.codes_page
     text = read(qtbot, window)
-    assert "REPLAY" in text and "Lagret: 4 feilkoder" in text
+    assert "REPLAY" in text and "Lagret: 6 feilkoder" in text
     assert "REPLAY" in (again := read(qtbot, window)) and "Ingen innspilt svar" in again
     assert "Ingen feilkoder" not in again
     assert window.state is State.CONNECTED
@@ -110,7 +110,7 @@ def test_report_can_be_saved_and_replayed(
 
     page.file_button.click()
     qtbot.waitUntil(lambda: window.state is State.CONNECTED)
-    assert "Lagret: 4 feilkoder" in read(qtbot, window)
+    assert "Lagret: 6 feilkoder" in read(qtbot, window)
 
 
 def test_nothing_happens_without_a_file(

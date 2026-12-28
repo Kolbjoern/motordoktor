@@ -4,7 +4,8 @@ A desktop program for reading car diagnostics through OBD-II. Under development:
 fault codes from an emulated car. Reading through a USB adapter is made, but not tested with a real
 adapter or car yet. A demo mode with a
 made-up car is built in, and it can update itself. Cars are recognised by their VIN, and each reading
-is saved in the car's history. Earlier connections can be replayed, and saved
+is saved in the car's history. Codes are explained, with possible causes, and the warning light,
+self-tests and freeze frame are read too. Earlier connections can be replayed, and saved
 as problem reports.
 
 ## Development
@@ -22,7 +23,7 @@ Then create `~/.config/motordoktor/private-data.txt` with VINs and registration 
 never be published, one per line. Commits are stopped if the file is missing.
 
 Start an emulated car in one terminal, with the fault codes it should have, and the program in
-another. Without codes, the car has none.
+another. Without codes, the car has none. The first code gets a freeze frame.
 
 ```sh
 .venv/bin/python tests/emulator/run_emulator.py 0133 2002 C100
@@ -96,7 +97,19 @@ The check cannot read compressed files or images. Look through these yourself.
 
 Made-up VINs are stopped too. In tests, put them together from parts.
 
+### Descriptions of fault codes
+
+`src/motordoktor/data/codes.json` is made from a fixed version of
+[OBDex](https://github.com/foerbsnavi/OBDex), and is never changed by hand. What is kept, and why, is
+explained in `tools/make_code_texts.py`, and what was checked in `docs/obdex-check.md`. To make it
+again from a clone of OBDex at that version:
+
+```sh
+.venv/bin/python -m tools.make_code_texts FOLDER
+```
+
 ## Licence
 
 [MIT](LICENSE). ELM327-emulator is used for testing only. Its licence does not allow commercial
-use, and it is never included in the program.
+use, and it is never included in the program. The descriptions of
+fault codes are made from OBDex, which is dedicated to the public domain (CC0 1.0).

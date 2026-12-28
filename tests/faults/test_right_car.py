@@ -6,15 +6,15 @@ from pathlib import Path
 import pytest
 
 from motordoktor.adapter import elm327
-from motordoktor.connection.recording import read_recording
-from motordoktor.diagnostics.results import Disconnected, Value
+from motordoktor.connection.recording import Recording, read_recording
+from motordoktor.diagnostics.results import Disconnected, NotRecorded, Value
 from motordoktor.diagnostics.vehicle import VehicleInfo
 from motordoktor.services.reports import make_report
 from motordoktor.services.session import NotSaved, Scan, Session
 from motordoktor.storage.database import Database
 from motordoktor.storage.history import Car, History, SavedReading
 from tests.cars import VIN_A, VIN_B, gives_vin, vin_reply
-from tests.helpers import HANG_UP, SILENCE, FakeAdapter, read_log, sent
+from tests.helpers import HANG_UP, SILENCE, FakeAdapter, frame, read_log, sent
 from tools.check_private_data import scan_text
 
 CODES = {"03": "7E80443010133\r\r>"}
@@ -87,7 +87,7 @@ def test_saved_to_the_right_car(garage: Garage) -> None:
     assert scan.codes == scan.saved.codes
     assert scan.saved.codes["stored"] == {"7E8": Value(("P0133",))}
     assert garage.saved() == {"A": 1}
-    assert adapter.received[-5:] == ["0902", "03", "07", "0A", "0902"]
+    assert adapter.received[-7:] == ["0902", "03", "07", "0A", "0101", "020200", "0902"]
     ((raw, log, protocol),) = garage.history.database.rows(
         "SELECT raw, log_file, protocol FROM reply JOIN session ON session.id = session_id"
         " WHERE kind = 'stored'"
@@ -96,7 +96,7 @@ def test_saved_to_the_right_car(garage: Garage) -> None:
     assert (garage.folder / "logs" / log).is_file()
 
 
-@pytest.mark.parametrize("after", ["0902", "03", "07", "0A"])
+@pytest.mark.parametrize("after", ["0902", "03", "07", "0A", "0101", "020200"])
 def test_plug_moved_to_another_car(garage: Garage, after: str) -> None:
     """The adapter still has power from USB, so the program does not notice it otherwise."""
     adapter = garage.connect(gives_vin(VIN_A), garage.a)
@@ -121,7 +121,7 @@ def test_plug_moved_between_two_readings(garage: Garage) -> None:
     assert garage.saved() == {"A": 1}
 
 
-@pytest.mark.parametrize("after", ["", "0902", "03", "0A"])
+@pytest.mark.parametrize("after", ["", "0902", "03", "0A", "0101"])
 def test_plug_moved_to_a_car_without_vin(garage: Garage, after: str) -> None:
     adapter = garage.connect(gives_vin(VIN_A), garage.a)
     if after:
@@ -244,6 +244,44 @@ def test_no_trace_in_an_anonymised_report(garage: Garage) -> None:
     for event in ('"car check", "detail": "same"', '"detail": "different"', '"detail": "saved"',
                   '"not saved: wrong_car"'):  # fmt: skip
         assert event in text
+
+
+FREEZE_FRAME: dict[str, str | None] = {
+    "0101": f"{frame('4101820FEB42')}\r\r>",
+    "020200": "7E8054202000133\r\r>",
+    "020000": "7E8074200005800000000\r\r>",
+    "020400": "7E8044204008C\r\r>",
+    "020500": "7E8044205007E\r\r>",
+}
+
+
+@pytest.mark.parametrize("anonymous", [False, True])
+def test_status_and_freeze_frame_in_a_report(garage: Garage, anonymous: bool) -> None:
+    """They come out unchanged when the report is replayed, and the VIN does not come out at all."""
+    garage.connect(gives_vin(VIN_A) | FREEZE_FRAME, garage.a)
+    original = garage.session.scan().details
+    garage.session.close()
+    (log,) = (garage.folder / "logs").glob("*/*.jsonl")
+    text = make_report(log, anonymous=anonymous)
+    assert bool([f for f in scan_text(text, [VIN_A]) if "private list" in f.reason]) != anonymous
+    assert "freeze frame: " in text and "P0133" in text
+    report = garage.folder / "report.jsonl"
+    report.write_text(text, encoding="utf-8")
+    garage.session.connect_replay(read_recording(report))
+    assert original and original.frames and garage.session.scan().details == original
+
+
+def test_a_log_from_before_the_freeze_frame_was_read(garage: Garage) -> None:
+    garage.connect(gives_vin(VIN_A), garage.a)
+    garage.session.scan()
+    garage.session.close()
+    (log,) = (garage.folder / "logs").glob("*/*.jsonl")
+    recording = read_recording(log)
+    older = tuple(r for r in recording.records if r.get("text") not in ("0101\r", "020200\r"))
+    garage.session.connect_replay(Recording(recording.header, older))
+    details = garage.session.scan().details
+    assert details and isinstance(details.status, NotRecorded)
+    assert isinstance(details.frames_problem, NotRecorded)
 
 
 def test_everything_asked_is_in_the_log(garage: Garage) -> None:

@@ -3,8 +3,9 @@
     python tests/emulator/run_emulator.py [--car NAME] [--port 35000] [--delay SECONDS] [CODE ...]
 
 Codes are written as they are sent, so 0133 is P0133 and C100 is U0100. Without codes, the
-emulated car has none. The delay makes reading codes slow, to try stopping it halfway. The cars have
-made-up VINs, and the car called no-vin does not give any.
+emulated car has none. The first code gets a freeze frame, unless
+--no-freeze-frame is used. The delay makes reading codes slow, to try stopping it halfway. The cars
+have made-up VINs, and the car called no-vin does not give any.
 """
 
 import argparse
@@ -33,11 +34,34 @@ def is_listening(server: socket.socket | None) -> bool:
         return False
 
 
+# Made up: load, coolant, engine speed, road speed and fuel rail pressure, with what is supported
+FREEZE_FRAME = {"00": "1818 0001", "04": "8C", "05": "7E", "0C": "2328", "0D": "50"}
+FREEZE_FRAME |= {"20": "2000 0000", "23": "1770"}
+
+
+def use_freeze_frame(code: str) -> None:
+    """The emulator has only an empty one, and refuses the questions about it."""
+    answers = {"02": code} | (FREEZE_FRAME if code != "0000" else {})
+    for scenario in obd_message.ObdMessage.values():
+        for name in [n for n, e in scenario.items() if str(e.get("Request")).startswith("^02")]:
+            del scenario[name]
+        for number, digits in answers.items():
+            data = bytes.fromhex(f"42{number}00{digits}")
+            scenario[f"FREEZE_{number}"] = {
+                "Request": f"^02{number}00$",
+                "Descr": "Freeze frame",
+                "Response": obd_message.HD(obd_message.ECU_R_ADDR_E)
+                + obd_message.SZ(f"{len(data):02X}")
+                + obd_message.DT(data.hex(" ").upper()),
+            }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=35000)
     parser.add_argument("--delay", type=float, default=0)
     parser.add_argument("--car", choices=CARS, default="toyota")
+    parser.add_argument("--no-freeze-frame", action="store_true")
     parser.add_argument("codes", nargs="*")
     options = parser.parse_args()
 
@@ -48,6 +72,8 @@ def main() -> None:
             scenario.pop("VIN", None)
         elif "VIN" in scenario:
             scenario["VIN"]["Response"] = obd_message.PA(f"01 {vin.encode().hex(' ').upper()}")
+    has_frame = bool(options.codes) and not options.no_freeze_frame
+    use_freeze_frame(options.codes[0] if has_frame else "0000")
     original = obd_message.dtc_frames
 
     def slow_frames(*arguments: Any) -> Any:

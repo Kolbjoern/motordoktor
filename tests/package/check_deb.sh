@@ -15,7 +15,7 @@ check() {
             cat /tmp/install; exit 1; }
         # Listed from the file, because these small systems leave out documentation when installing.
         dpkg-deb --contents /deb/motordoktor_*_amd64.deb >/tmp/contents
-        for name in README LGPL-3 GPL-3 python pyserial pyinstaller cryptography-LICENSE cffi-LICENSE ubuntu/libxcb-cursor0; do
+        for name in README LGPL-3 GPL-3 python pyserial obdex pyinstaller cryptography-LICENSE cffi-LICENSE ubuntu/libxcb-cursor0; do
             grep -q "/doc/motordoktor/licenses/$name.txt" /tmp/contents || {
                 echo "Missing licence: $name"; exit 1; }
         done

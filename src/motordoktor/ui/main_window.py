@@ -140,7 +140,7 @@ class MainWindow(QMainWindow):
         self.cars_page = CarsPage(self._translate, self._history)
         self.history_page = HistoryPage(self._translate, self._history)
         self.car_page = CarPage(self._translate)
-        self.codes_page = CodesPage(self._translate)
+        self.codes_page = CodesPage(self._translate, self._history)
         self.logs_page = LogsPage(self._translate, data_directory / "logs")
         self.update_page = UpdatePage(self._translate, installation, self._back_up)
         self.settings_page = SettingsPage(self._translate, self._settings, self._has_emulator)
@@ -191,6 +191,8 @@ class MainWindow(QMainWindow):
         self.cars_page.changed.connect(self._on_cars_changed)
         self.cars_page.history_requested.connect(lambda: self.show_page("history"))
         self.history_page.selected.connect(self.cars_page.select)
+        self.codes_page.view.described.connect(self.history_page.view.refresh)
+        self.history_page.view.described.connect(self.codes_page.view.refresh)
         self._show_selected_car("")
         self.codes_page.read_requested.connect(self._read_codes)
         self.logs_page.replay_requested.connect(self._replay)
@@ -207,6 +209,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         self._timer.stop()
         self.cars_page.save()  # what is written, if it can be saved
+        self.codes_page.view.save_all()
+        self.history_page.view.save_all()
         self.hide()  # stopping an update may take a few seconds
         self.update_page.stop()
         self.logs_page.stop()
@@ -320,7 +324,8 @@ class MainWindow(QMainWindow):
             self._set_state(State.DISCONNECTED)
 
     def _read_codes(self, mileage: int | None) -> None:
-        self.codes_page.show_reading(MARKS.get(self._source), self._car.name if self._car else "")
+        name, car_id = (self._car.name, self._car.id) if self._car else ("", "")
+        self.codes_page.show_reading(MARKS.get(self._source), name, car_id)
         self._read_requested.emit(mileage)
 
     # Which car it is

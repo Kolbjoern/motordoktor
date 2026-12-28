@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 
 from motordoktor.diagnostics.codes import Codes
-from motordoktor.diagnostics.results import Value
+from motordoktor.diagnostics.details import Details
+from motordoktor.diagnostics.freeze_frame import FreezeFrame
+from motordoktor.diagnostics.results import CanError, NoAnswer, NotSupported, Value
 from motordoktor.storage import database as module
 from motordoktor.storage.database import OLDEST_PROGRAM, Database, StorageError
 from motordoktor.storage.history import Car, History, Reading
@@ -25,6 +27,16 @@ def reading(count: int = 3) -> Reading:
     kinds = ("stored", "pending", "permanent")
     codes: Codes = {kind: {"7E8": Value(CODES[:count])} for kind in kinds}
     return Reading(codes, dict.fromkeys(codes, "7E8"), (VIN_A,), "Fake", "6", "2026/x.jsonl")
+
+
+DETAILS = Details(
+    {"7E8": Value(bytes.fromhex("820FEB42")), "7E9": NotSupported()},
+    {
+        "7E8": Value(FreezeFrame("P0401", {4: Value(b"\x8c"), 5: NoAnswer(car_is_there=True)})),
+        "7E9": Value(FreezeFrame("")),
+    },
+    CanError(),
+)
 
 
 def open_history(path: Path) -> History:
@@ -187,7 +199,7 @@ def test_file_from_a_later_version_can_still_be_used(
         patch.setattr(module, "MIGRATIONS", (*module.MIGRATIONS, later))
         Database(path, program="0.9.0").close()
     history = open_history(path)
-    assert history.database.meta("version") == "2"
+    assert history.database.meta("version") == "3"
     history.save(car, reading())
     history.add_car(Car(name="B"))
     assert len(history.readings(car)) == 2
@@ -226,7 +238,7 @@ def test_a_failed_change_of_the_layout_changes_nothing(
     with pytest.raises(StorageError):
         Database(path, before_migration=lambda d: backups.append(d.meta("version")))
     assert path.read_bytes() == before
-    assert backups == ["1"]  # made before anything was changed
+    assert backups == ["2"]  # made before anything was changed
 
 
 def test_first_file_that_was_never_finished(
@@ -240,7 +252,7 @@ def test_first_file_that_was_never_finished(
     fill(path)
 
 
-@pytest.mark.parametrize("release", ["0.6.0"])
+@pytest.mark.parametrize("release", ["0.6.0", "0.7.0"])
 def test_files_from_every_release_can_be_opened(tmp_path: Path, release: str) -> None:
     """Add the new layout here, with `iterdump`, when a release changes it."""
     path = tmp_path / "x.db"
@@ -253,21 +265,31 @@ def test_files_from_every_release_can_be_opened(tmp_path: Path, release: str) ->
     (saved,) = history.readings(car.id)
     assert saved.codes["stored"] == {"7E8": Value(("P0401", "P2463"))}
     assert saved.mileage == 123456 and saved.is_confirmed
+    if release == "0.6.0":
+        assert saved.details is None  # it was not asked for, and that is not the same as nothing
+        assert history.own_descriptions(car.id) == {}
+    else:
+        assert saved.details == DETAILS
+        assert history.own_descriptions(car.id) == {"P1351": "Glow plug relay"}
     history.save(car.id, reading())
     history.database.close()
 
 
 def test_a_released_layout_is_never_changed(tmp_path: Path) -> None:
     Database(tmp_path / "new.db").close()
-    old = sqlite3.connect(tmp_path / "old.db")
-    old.executescript((FIXTURES / "database-0.6.0.sql").read_text(encoding="utf-8"))
-    new = sqlite3.connect(tmp_path / "new.db")
-    query = "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name"
-    layouts = [c.execute(query).fetchall() for c in (old, new)]
-    old.close()
-    new.close()
-    if len(module.MIGRATIONS) == 1:
-        assert layouts[0] == layouts[1]
+    query = "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL"
+    layouts = []
+    for release in ("0.6.0", "0.7.0", ""):
+        connection = sqlite3.connect(tmp_path / (f"{release}.db" if release else "new.db"))
+        if release:
+            script = (FIXTURES / f"database-{release}.sql").read_text(encoding="utf-8")
+            connection.executescript(script)
+        layouts.append(dict(connection.execute(query).fetchall()))
+        connection.close()
+    first, second, new = layouts
+    assert first.items() <= second.items()  # only new tables, so that 0.6.0 can still use it
+    if len(module.MIGRATIONS) == 2:
+        assert second == new
 
 
 def test_roll_back_does_not_need_the_backup_yet() -> None:

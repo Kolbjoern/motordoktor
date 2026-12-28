@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- Fault codes are explained, with possible causes and symptoms. The texts are in English, and only say
+  what a code means in general. They are from OBDex (CC0), and a sample was checked against sources.
+- Codes that each maker defines are marked as manufacturer-specific, and codes without a reliable
+  description as unknown. The program never guesses.
+- Write your own description of a code. It belongs to one car, and is never shown for another.
+- Reads the engine warning light, the self-tests, and the freeze frame: what the car measured when it
+  stored a code. They are saved in the history together with the codes.
+- Going back to 0.6.0 keeps cars and history. What is new in 0.7.0 is not shown there, but is left
+  untouched and shown again after updating.
+
 ## 0.6.0
 
 - Saved cars, with name, make, model, year, engine, registration number, VIN and notes. They can also

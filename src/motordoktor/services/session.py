@@ -22,7 +22,11 @@ from motordoktor.connection.ports import UsbPort
 from motordoktor.connection.recording import REPLAY, Recording
 from motordoktor.connection.replay import ReplayConnection
 from motordoktor.diagnostics.codes import SERVICES, Codes, CodesByUnit, read_codes
+from motordoktor.diagnostics.details import Details
+from motordoktor.diagnostics.freeze_frame import FramesByUnit, read_freeze_frames
 from motordoktor.diagnostics.results import Disconnected, Failure, NotRecorded
+from motordoktor.diagnostics.status import REQUEST as STATUS_REQUEST
+from motordoktor.diagnostics.status import read_status
 from motordoktor.diagnostics.vehicle import VehicleInfo, ask_vin, different_vins, read_vehicle
 from motordoktor.storage.database import StorageError
 from motordoktor.storage.history import History, Reading, SavedReading
@@ -47,6 +51,7 @@ class NotSaved:
 class Scan:
     codes: Codes | None  # None if it is another car than when the connection was made
     saved: SavedReading | NotSaved
+    details: Details | None = None
 
 
 class Session:
@@ -137,42 +142,44 @@ class Session:
         self._car = car_id
 
     def scan(self, mileage: int | None = None) -> Scan:
-        """Read the codes, and save them if it is certain which car they are from."""
+        """Read the codes and what belongs to them. Saved if it is certain which car it is from."""
         car, vins, is_real, adapter = self._car, self._vins, self._is_real, self._adapter
         log = self._log.path if self._log else None
         before = self._check_car()
         if before is Check.DIFFERENT:
             return self._stop_with_another_car()
         codes = self.read_codes()
+        raw = dict(self._raw)
+        details, raw_details = self._read_details()
         after = self._check_car()
         if after is Check.DIFFERENT:
             return self._stop_with_another_car()
         if not is_real or not adapter or not log:
-            return self._not_saved(codes, "not_real")
+            return self._not_saved(codes, details, "not_real")
         if self._history is None:
-            return self._not_saved(codes, "no_history")
+            return self._not_saved(codes, details, "no_history")
         if car is None:
-            return self._not_saved(codes, "no_car")
+            return self._not_saved(codes, details, "no_car")
         # Without an answer afterwards, the plug may have been moved to a car that gives no VIN. If
         # the connection was lost instead, what was read before that is from the right car.
         if before is not Check.SAME or (self.is_connected and after is not Check.SAME):
-            return self._not_saved(codes, "not_checked")
+            return self._not_saved(codes, details, "not_checked")
         if not any(isinstance(result, dict) for result in codes.values()):
-            return self._not_saved(codes, "nothing_read")
+            return self._not_saved(codes, details, "nothing_read")
         reading = Reading(
-            codes, dict(self._raw), vins, adapter.info.name, adapter.protocol,
-            log.relative_to(self._log_directory).as_posix(), mileage,
+            codes, raw, vins, adapter.info.name, adapter.protocol,
+            log.relative_to(self._log_directory).as_posix(), mileage, details, raw_details,
         )  # fmt: skip
         try:
             saved = self._history.save(car, reading)
         except StorageError as error:
-            return self._not_saved(codes, error.key)
+            return self._not_saved(codes, details, error.key)
         self._event("history", "saved")
-        return Scan(codes, saved)
+        return Scan(codes, saved, details)
 
-    def _not_saved(self, codes: Codes, reason: str) -> Scan:
+    def _not_saved(self, codes: Codes, details: Details, reason: str) -> Scan:
         self._event("history", f"not saved: {reason}")
-        return Scan(codes, NotSaved(reason))
+        return Scan(codes, NotSaved(reason), details)
 
     def _stop_with_another_car(self) -> Scan:
         """What was read may be from either car, so it is not even shown."""
@@ -218,6 +225,27 @@ class Session:
             return NotRecorded(str(error))
         except (ConnectionLostError, CancelledError, OSError) as error:
             return self._disconnected(error)
+
+    def _read_details(self) -> tuple[Details, dict[str, str]]:
+        """Read the warning light, the self-tests and the freeze frame, with the raw answers."""
+        raw: dict[str, str] = {}
+        if self._adapter is None:
+            return Details(Disconnected(), {}, Disconnected()), raw
+        frames: FramesByUnit = {}
+        try:
+            status = read_status(self._adapter)
+            raw[STATUS_REQUEST] = "\r".join(self._adapter.last_lines)
+        except (ConnectionLostError, CancelledError, OSError) as error:
+            lost = self._disconnected(error)
+            return Details(lost, {}, lost), raw
+        self._event("result", f"status: {status}")
+        problem: Failure | None
+        try:
+            problem = read_freeze_frames(self._adapter, frames, raw)
+        except (ConnectionLostError, CancelledError, OSError) as error:
+            problem = self._disconnected(error)
+        self._event("result", f"freeze frame: {frames} {problem or ''}")
+        return Details(status, frames, problem), raw
 
     def note_program_error(self, error: Exception) -> None:
         """Log an error in the program itself, so that it is part of a problem report."""

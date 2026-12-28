@@ -82,6 +82,58 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             FOREIGN KEY (session_id, kind, unit) REFERENCES unit_reply (session_id, kind, unit)
         )""",
     ),
+    # 0.7.0. New tables only. Nothing new may be put in `reply`: 0.6.0 takes every row there for a
+    # kind of fault codes, and stops.
+    (
+        # The outcome of the further questions: "status" and "freeze_frame"
+        """CREATE TABLE detail (
+            session_id TEXT NOT NULL REFERENCES session (id),
+            kind TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            PRIMARY KEY (session_id, kind)
+        )""",
+        # What the car answered, unchanged, so that it can be decoded again
+        """CREATE TABLE raw_answer (
+            session_id TEXT NOT NULL REFERENCES session (id),
+            request TEXT NOT NULL,
+            raw TEXT NOT NULL,
+            PRIMARY KEY (session_id, request)
+        )""",
+        # The four bytes with the warning light and the self-tests, as hexadecimal digits
+        """CREATE TABLE unit_status (
+            session_id TEXT NOT NULL REFERENCES session (id),
+            unit TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            data TEXT NOT NULL,
+            PRIMARY KEY (session_id, unit)
+        )""",
+        # The code is empty when the control unit says that it has no freeze frame
+        """CREATE TABLE freeze_frame (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES session (id),
+            unit TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            code TEXT NOT NULL,
+            UNIQUE (session_id, unit)
+        )""",
+        """CREATE TABLE freeze_value (
+            frame_id TEXT NOT NULL REFERENCES freeze_frame (id),
+            value INTEGER NOT NULL,
+            outcome TEXT NOT NULL,
+            data TEXT NOT NULL,
+            PRIMARY KEY (frame_id, value)
+        )""",
+        # For one car only, since the same number may mean something else on another
+        """CREATE TABLE own_description (
+            id TEXT PRIMARY KEY,
+            car_id TEXT NOT NULL REFERENCES car (id),
+            code TEXT NOT NULL,
+            text TEXT NOT NULL,
+            changed_utc TEXT NOT NULL,
+            utc_offset INTEGER NOT NULL,
+            UNIQUE (car_id, code)
+        )""",
+    ),
 )
 
 

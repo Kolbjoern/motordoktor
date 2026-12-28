@@ -8,28 +8,24 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBox
 
 from motordoktor.i18n.translator import Translator
 from motordoktor.services.session import NotSaved, Scan
-from motordoktor.storage.history import SavedReading
-from motordoktor.ui.codes_view import (
-    Row,
-    code_headers,
-    describe_codes,
-    describe_doubts,
-    fill_table,
-    make_table,
-)
+from motordoktor.storage.history import History, SavedReading
+from motordoktor.ui.codes_view import describe_codes, describe_doubts
+from motordoktor.ui.details_view import describe_light
+from motordoktor.ui.reading_view import ReadingView
 from motordoktor.ui.theme import named
 
 
 class CodesPage(QWidget):
     read_requested = Signal(object)  # the mileage, or None
 
-    def __init__(self, translate: Translator) -> None:
+    def __init__(self, translate: Translator, history: History | None = None) -> None:
         super().__init__()
         self._translate = translate
         self._is_ready = False
         self._status = ("codes.not_connected", dict[str, object]())
         self._scan: Scan | None = None
         self._car = ""  # the name of the car it is saved to
+        self._car_id = ""
         self._time = ""
         self._mark: str | None = None  # text key, when the codes are not from a connected car
 
@@ -43,7 +39,8 @@ class CodesPage(QWidget):
         self.mileage.setValidator(QRegularExpressionValidator(digits, self))
         self._mileage_label.setBuddy(self.mileage)
         self.status = QLabel(wordWrap=True)
-        self.table = make_table(3)
+        self.view = ReadingView(translate, history)
+        self.table = self.view.table
         self._scope = named(QLabel(wordWrap=True), "note")
 
         top = QHBoxLayout()
@@ -59,7 +56,7 @@ class CodesPage(QWidget):
         layout.addWidget(self._title)
         layout.addLayout(top)
         layout.addWidget(self.status)
-        layout.addWidget(self.table, 1)
+        layout.addWidget(self.view, 1)
         layout.addWidget(self._scope)
         layout.addStretch()
         self.set_state(False, "codes.not_connected")
@@ -87,9 +84,9 @@ class CodesPage(QWidget):
         digits = self.mileage.text().replace(" ", "")
         self.read_requested.emit(int(digits) if digits else None)
 
-    def show_reading(self, mark: str | None, car: str) -> None:
+    def show_reading(self, mark: str | None, car: str, car_id: str) -> None:
         self._mark = mark
-        self._car = car
+        self._car, self._car_id = car, car_id
         self.button.setEnabled(False)
         self._scan = None
         self._status = ("codes.reading", {})
@@ -107,15 +104,15 @@ class CodesPage(QWidget):
         self.button.setText(self._translate("action.read_codes"))
         self._mileage_label.setText(self._translate("codes.mileage"))
         self._scope.setText(self._translate("codes.scope"))
-        self.table.setHorizontalHeaderLabels(code_headers(self._translate))
+        self.view.retranslate()
         self._show()
 
     def _show(self) -> None:
         key, values = self._status
         lines = [self._translate(key, **values)]
-        rows: list[Row] = []
         if self._scan and self._scan.codes is not None:
-            lines, rows = describe_codes(self._scan.codes, self._translate)
+            lines = describe_codes(self._scan.codes, self._translate)
+            lines += describe_light(self._scan.details, self._translate)
             lines.insert(0, self._translate("codes.time", time=self._time))
             if self._mark:
                 # The result stays after disconnecting, so it needs its own mark
@@ -123,8 +120,15 @@ class CodesPage(QWidget):
             else:
                 lines.append(self._describe_saving(self._scan.saved))
         self.status.setText("\n".join(lines))
-        fill_table(self.table, rows)
-        self.table.setVisible(bool(rows))
+        if self._scan and self._scan.codes is not None:
+            # Own descriptions belong to one car, so it must be certain that the codes do too
+            is_certain = isinstance(self._scan.saved, SavedReading)
+            self.view.show_reading(
+                self._scan.codes, self._scan.details, self._car_id if is_certain else ""
+            )
+        else:
+            self.view.show_reading({}, None, self._car_id)
+        self.view.setVisible(self._scan is not None)
 
     def _describe_saving(self, saved: SavedReading | NotSaved) -> str:
         if isinstance(saved, NotSaved):

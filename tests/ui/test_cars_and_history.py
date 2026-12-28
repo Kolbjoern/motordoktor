@@ -439,7 +439,7 @@ def test_history_that_cannot_be_opened(
 def test_every_problem_has_a_text() -> None:
     texts = load_texts("nb")
     source = Path(session_module.__file__).read_text(encoding="utf-8")
-    reasons = set(re.findall(r'_not_saved\(codes, "(\w+)"', source))
+    reasons = set(re.findall(r'_not_saved\(codes, details, "(\w+)"', source))
     assert len(reasons) >= 5
     keys = {"failed", "damaged", "too_new", "wrong_car"}
     for reason in reasons | keys:
@@ -468,7 +468,7 @@ def test_history_becomes_unusable_while_open(
 # Roll back
 
 
-@pytest.mark.parametrize(("older", "knows"), [("0.5.0", False), ("0.6.0", True)])
+@pytest.mark.parametrize(("older", "knows"), [("0.5.0", False), ("0.6.0", True), ("0.7.0", True)])
 def test_going_back_says_what_happens_to_the_history(
     qtbot: QtBot, tmp_path: Path, cars: dict[str, Car], older: str, knows: bool
 ) -> None:
@@ -476,13 +476,14 @@ def test_going_back_says_what_happens_to_the_history(
     folder = app / "versions" / older
     folder.mkdir(parents=True)
     (folder / "package.json").write_text(json.dumps({"version": older, "launcher": 2}))
-    (app / "state.json").write_text(json.dumps({"current": "0.6.1", "previous": older}))
-    window = MainWindow(tmp_path, Installation(app, 2, running="0.6.1"))
+    (app / "state.json").write_text(json.dumps({"current": "0.7.1", "previous": older}))
+    window = MainWindow(tmp_path, Installation(app, 2, running="0.7.1"))
     qtbot.addWidget(window)
     window.show()
     window.update_page.back_button.click()
     text = window.update_page.status.text()
     assert older in text and ("historikk" in text) == (not knows)
-    window._back_up("0.6.2")  # what the updater calls
+    assert ("beskrivelser" in text) == (older == "0.6.0")
+    window._back_up("0.7.2")  # what the updater calls
     assert len(list_backups(tmp_path / "backups")) == 1
     window.close()

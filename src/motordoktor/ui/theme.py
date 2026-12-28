@@ -105,6 +105,15 @@ def apply_theme(application: QApplication, name: str) -> None:
             padding: 8px; font-weight: 600;
         }}
 
+        QTabWidget::pane {{ border: none; border-top: 1px solid {c.border}; padding-top: 10px; }}
+        QTabBar::tab {{
+            background: transparent; color: {c.muted}; padding: 8px 18px;
+            border-bottom: 3px solid transparent;
+        }}
+        QTabBar::tab:selected {{ color: {c.text}; border-bottom: 3px solid {c.accent}; }}
+        QTabBar::tab:focus {{ color: {c.text}; }}
+        QSplitter::handle {{ background: transparent; width: 8px; }}
+
         QLineEdit, QSpinBox, QComboBox {{
             background: {c.surface}; border: 1px solid {c.border}; border-radius: 6px;
             padding: 8px;

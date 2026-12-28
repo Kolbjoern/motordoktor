@@ -16,6 +16,7 @@ from importlib.metadata import distribution, version
 from pathlib import Path
 
 from motordoktor import __version__
+from motordoktor.diagnostics import code_texts
 from motordoktor.services.release_key import RELEASE_KEY
 
 ROOT = Path(__file__).parents[1]
@@ -43,6 +44,9 @@ The package also contains these programs and libraries, each under its own licen
 - pyserial {pyserial} (pyserial.txt)
 - cryptography {cryptography}, which contains OpenSSL, under the Apache License 2.0
   (cryptography-*.txt), and cffi {cffi}, which it uses (cffi-*.txt)
+- Descriptions of fault codes from OBDex, https://github.com/{obdex}, version {commit} of
+  {date}, dedicated to the public domain (CC0 1.0, obdex.txt). Shortened and changed: only general
+  descriptions are used. OBDex and its contributors have not approved this program.
 - The start program from PyInstaller {pyinstaller} (pyinstaller.txt)
 - Libraries from Ubuntu, unchanged. Each has its copyright file in the folder ubuntu.
   Source code: https://packages.ubuntu.com/
@@ -67,6 +71,7 @@ def build_program() -> Path:
 def add_licences(program: Path) -> None:
     folder = program / "licenses"
     folder.mkdir()
+    texts = code_texts.source()
     notice = NOTICE.format(
         program=__version__,
         qt=version("PySide6-Essentials"),
@@ -75,10 +80,14 @@ def add_licences(program: Path) -> None:
         cryptography=version("cryptography"),
         cffi=version("cffi"),
         pyinstaller=version("pyinstaller"),
+        obdex=texts.source.removeprefix("https://github.com/"),
+        commit=texts.commit[:7],
+        date=texts.date,
     )
     (folder / "README.txt").write_text(notice, encoding="utf-8")
     shutil.copy(ROOT / "LICENSE", folder / "motordoktor.txt")
-    shutil.copy(ROOT / "packaging" / "licenses" / "pyserial.txt", folder)
+    for name in ("pyserial", "obdex"):
+        shutil.copy(ROOT / "packaging" / "licenses" / f"{name}.txt", folder)
     for name in ("cryptography", "cffi"):
         source = distribution(name).locate_file(f"{name}-{version(name)}.dist-info/licenses")
         for file in Path(str(source)).iterdir():

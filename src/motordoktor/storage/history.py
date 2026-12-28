@@ -1,12 +1,17 @@
 """Cars and their saved readings. The last check that nothing is saved to the wrong car is here."""
 
+import sqlite3
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 
 from motordoktor import __version__
+from motordoktor.diagnostics.answers import DataByUnit
 from motordoktor.diagnostics.codes import Codes
+from motordoktor.diagnostics.details import Details
+from motordoktor.diagnostics.freeze_frame import FramesByUnit, FreezeFrame
 from motordoktor.diagnostics.results import (
     CanError,
     Disconnected,
@@ -47,7 +52,7 @@ class Car:
     protocol: str = ""
 
 
-COLUMNS = [field.name for field in fields(Car)]
+COLUMNS = [each.name for each in fields(Car)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +66,8 @@ class Reading:
     protocol: str
     log_file: str
     mileage: int | None = None
+    details: Details | None = None
+    raw_details: dict[str, str] = field(default_factory=dict)  # for each request
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,9 +79,10 @@ class SavedReading:
     is_complete: bool
     mileage: int | None
     codes: Codes
+    details: Details | None = None  # None if it was read by a version that did not ask for them
 
 
-def _outcome(result: Value[tuple[str, ...]] | Failure) -> str:
+def _outcome(result: Value[Any] | Failure) -> str:
     if isinstance(result, Value):
         return ANSWERED
     if isinstance(result, NoAnswer):
@@ -82,13 +90,38 @@ def _outcome(result: Value[tuple[str, ...]] | Failure) -> str:
     return next(name for name, failure in FAILURES.items() if type(failure) is type(result))
 
 
-def _is_complete(codes: Codes) -> bool:
-    """Whether every question got an answer. "Not supported" is also an answer."""
-    results: list[Value[tuple[str, ...]] | Failure] = []
+def _failure(outcome: str) -> Failure:
+    return FAILURES.get(outcome, Garbled(outcome))
+
+
+def has_all_codes(codes: Codes) -> bool:
+    """Whether every question about codes got an answer. "Not supported" is also an answer."""
+    results: list[Value[Any] | Failure] = []
     for result in codes.values():
         results += result.values() if isinstance(result, dict) else [result]
-    fine = (ANSWERED, "not_supported", "not_answered")
-    return all(_outcome(result) in fine for result in results)
+    return all(_is_answer(result) for result in results)
+
+
+def _is_answer(result: Value[Any] | Failure) -> bool:
+    return _outcome(result) in (ANSWERED, "not_supported", "not_answered")
+
+
+def _has_all_details(details: Details) -> bool:
+    results: list[Value[Any] | Failure] = [
+        *(details.status.values() if isinstance(details.status, dict) else [details.status]),
+        *details.frames.values(),
+    ]
+    if details.frames_problem:
+        results.append(details.frames_problem)
+    return all(_is_answer(result) for result in results)
+
+
+def _digits(answer: Value[bytes] | Failure) -> str:
+    return answer.value.hex().upper() if isinstance(answer, Value) else ""
+
+
+def _answer(outcome: str, digits: str) -> Value[bytes] | Failure:
+    return Value(bytes.fromhex(digits)) if outcome == ANSWERED else _failure(outcome)
 
 
 class History:
@@ -177,7 +210,9 @@ class History:
                 raise StorageError("wrong_car")
             time, offset, clock_wrong = self._stamp()
             session = str(uuid.uuid4())
-            is_complete = _is_complete(reading.codes)
+            is_complete = has_all_codes(reading.codes)
+            if reading.details:
+                is_complete = is_complete and _has_all_details(reading.details)
             connection.execute(
                 """INSERT INTO session (id, car_id, time_utc, utc_offset, clock_wrong, program,
                     adapter, protocol, log_file, car_confirmed, complete, mileage)
@@ -207,6 +242,8 @@ class History:
                         " VALUES (?, ?, ?, ?, ?)",
                         [(session, kind, unit, n, code) for n, code in enumerate(codes)],
                     )
+            if reading.details:
+                self._save_details(connection, session, reading.details, reading.raw_details)
             connection.execute(
                 "UPDATE car SET protocol = ? WHERE id = ?", (reading.protocol, car_id)
             )
@@ -231,6 +268,7 @@ class History:
                     bool(complete),
                     mileage,
                     self._codes(session),
+                    self._details(session),
                 )
             )
         return result
@@ -240,7 +278,7 @@ class History:
         for kind, outcome in self.database.rows(
             "SELECT kind, outcome FROM reply WHERE session_id = ? ORDER BY rowid", (session,)
         ):
-            codes[kind] = {} if outcome == ANSWERED else FAILURES.get(outcome, Garbled(outcome))
+            codes[kind] = {} if outcome == ANSWERED else _failure(outcome)
         for kind, unit, outcome in self.database.rows(
             "SELECT kind, unit, outcome FROM unit_reply WHERE session_id = ? ORDER BY rowid",
             (session,),
@@ -248,7 +286,7 @@ class History:
             by_unit = codes[kind]
             assert isinstance(by_unit, dict)
             if outcome != ANSWERED:
-                by_unit[unit] = FAILURES.get(outcome, Garbled(outcome))
+                by_unit[unit] = _failure(outcome)
                 continue
             found = self.database.rows(
                 "SELECT code FROM code WHERE session_id = ? AND kind = ? AND unit = ?"
@@ -257,6 +295,96 @@ class History:
             )
             by_unit[unit] = Value(tuple(code for (code,) in found))
         return codes
+
+    # The warning light, the self-tests and the freeze frame
+
+    def _save_details(
+        self, connection: sqlite3.Connection, session: str, details: Details, raw: dict[str, str]
+    ) -> None:
+        status = details.status
+        problem = details.frames_problem
+        connection.executemany(
+            "INSERT INTO detail (session_id, kind, outcome) VALUES (?, ?, ?)",
+            [
+                (session, "status", ANSWERED if isinstance(status, dict) else _outcome(status)),
+                (session, "freeze_frame", _outcome(problem) if problem else ANSWERED),
+            ],
+        )
+        connection.executemany(
+            "INSERT INTO raw_answer (session_id, request, raw) VALUES (?, ?, ?)",
+            [(session, request, answer) for request, answer in raw.items()],
+        )
+        connection.executemany(
+            "INSERT INTO unit_status (session_id, unit, outcome, data) VALUES (?, ?, ?, ?)",
+            [
+                (session, unit, _outcome(answer), _digits(answer))
+                for unit, answer in (status.items() if isinstance(status, dict) else ())
+            ],
+        )
+        for unit, answer in details.frames.items():
+            frame = answer.value if isinstance(answer, Value) else FreezeFrame("")
+            frame_id = str(uuid.uuid4())
+            connection.execute(
+                "INSERT INTO freeze_frame (id, session_id, unit, outcome, code)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (frame_id, session, unit, _outcome(answer), frame.code),
+            )
+            connection.executemany(
+                "INSERT INTO freeze_value (frame_id, value, outcome, data) VALUES (?, ?, ?, ?)",
+                [(frame_id, n, _outcome(v), _digits(v)) for n, v in frame.values.items()],
+            )
+
+    def _details(self, session: str) -> Details | None:
+        rows = self.database.rows
+        outcomes = dict(rows("SELECT kind, outcome FROM detail WHERE session_id = ?", (session,)))
+        if not outcomes:
+            return None
+        status: DataByUnit | Failure
+        if outcomes["status"] == ANSWERED:
+            status = {
+                unit: _answer(outcome, data)
+                for unit, outcome, data in rows(
+                    "SELECT unit, outcome, data FROM unit_status WHERE session_id = ?"
+                    " ORDER BY rowid",
+                    (session,),
+                )
+            }
+        else:
+            status = _failure(outcomes["status"])
+        frames: FramesByUnit = {}
+        for frame_id, unit, outcome, code in rows(
+            "SELECT id, unit, outcome, code FROM freeze_frame WHERE session_id = ? ORDER BY rowid",
+            (session,),
+        ):
+            if outcome != ANSWERED:
+                frames[unit] = _failure(outcome)
+                continue
+            values = rows(
+                "SELECT value, outcome, data FROM freeze_value WHERE frame_id = ? ORDER BY value",
+                (frame_id,),
+            )
+            frames[unit] = Value(FreezeFrame(code, {n: _answer(o, data) for n, o, data in values}))
+        problem = outcomes["freeze_frame"]
+        return Details(status, frames, None if problem == ANSWERED else _failure(problem))
+
+    # The user's own descriptions
+
+    def own_descriptions(self, car_id: str) -> dict[str, str]:
+        """For this car only, since the same number may mean something else on another."""
+        query = "SELECT code, text FROM own_description WHERE car_id = ? AND text != ''"
+        return dict(self.database.rows(query, (car_id,)))
+
+    def describe(self, car_id: str, code: str, text: str) -> None:
+        """An empty text removes it. The row stays, so that it is known that it was removed."""
+        with self.database.transaction() as connection:
+            time, offset, _ = self._stamp()
+            connection.execute(
+                """INSERT INTO own_description (id, car_id, code, text, changed_utc, utc_offset)
+                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (car_id, code) DO UPDATE SET
+                    text = excluded.text, changed_utc = excluded.changed_utc,
+                    utc_offset = excluded.utc_offset""",
+                (str(uuid.uuid4()), car_id, code, text.strip(), time, offset),
+            )
 
     # Time
 

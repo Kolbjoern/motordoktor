@@ -6,15 +6,16 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidg
 from motordoktor.diagnostics.results import Value
 from motordoktor.i18n.translator import Translator
 from motordoktor.storage.database import StorageError
-from motordoktor.storage.history import Car, History, SavedReading
+from motordoktor.storage.history import Car, History, SavedReading, has_all_codes
 from motordoktor.ui.codes_view import (
     Row,
-    code_headers,
     describe_codes,
     describe_doubts,
     fill_table,
     make_table,
 )
+from motordoktor.ui.details_view import describe_light
+from motordoktor.ui.reading_view import ReadingView
 from motordoktor.ui.theme import CONNECTED, named
 
 
@@ -35,7 +36,8 @@ class HistoryPage(QWidget):
         self.table = make_table(4, stretched=2)
         self.table.itemSelectionChanged.connect(self._show_reading)
         self.details = QLabel(wordWrap=True)
-        self.codes = make_table(3)
+        self.view = ReadingView(translate, history)
+        self.codes = self.view.table
         self.status = named(QLabel(wordWrap=True), "note")
         top = QHBoxLayout()
         top.addWidget(self.car)
@@ -47,7 +49,7 @@ class HistoryPage(QWidget):
         layout.addLayout(top)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.details)
-        layout.addWidget(self.codes, 1)
+        layout.addWidget(self.view, 2)
         layout.addWidget(self.status)
         layout.addStretch()
         self.retranslate()
@@ -88,7 +90,7 @@ class HistoryPage(QWidget):
         self.table.setHorizontalHeaderLabels(
             [self._translate(f"history.column.{c}") for c in ("time", "mileage", "codes", "note")]
         )
-        self.codes.setHorizontalHeaderLabels(code_headers(self._translate))
+        self.view.retranslate()
         self._fill(self._shown.id if self._shown else "")
 
     def _fill(self, shown: str) -> None:
@@ -121,7 +123,9 @@ class HistoryPage(QWidget):
         # The same code may be both pending and stored
         codes = " ".join(dict.fromkeys(found))
         if not codes:
-            codes = self._translate("codes.none" if reading.is_complete else "history.no_answer")
+            codes = self._translate(
+                "codes.none" if has_all_codes(reading.codes) else "history.no_answer"
+            )
         mileage = f"{reading.mileage:,} km".replace(",", " ") if reading.mileage is not None else ""
         doubts = "⚠" if describe_doubts(reading, self._translate) else ""
         return f"{reading.time:%Y-%m-%d %H:%M}", mileage, codes, doubts
@@ -129,12 +133,12 @@ class HistoryPage(QWidget):
     def _show_reading(self) -> None:
         reading = self._shown
         self.details.setVisible(reading is not None)
-        rows: list[Row] = []
         if reading:
-            lines, rows = describe_codes(reading.codes, self._translate)
+            lines = describe_codes(reading.codes, self._translate)
+            lines += describe_light(reading.details, self._translate)
             doubts = describe_doubts(reading, self._translate)
             if doubts:
                 lines.insert(0, "⚠  " + " ".join(doubts))
             self.details.setText("\n".join(lines))
-        fill_table(self.codes, rows)
-        self.codes.setVisible(bool(rows))
+            self.view.show_reading(reading.codes, reading.details, self.car.currentData())
+        self.view.setVisible(reading is not None)

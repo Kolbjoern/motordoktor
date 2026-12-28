@@ -11,6 +11,8 @@ from motordoktor.services.settings import Settings
 from motordoktor.ui.main_window import MainWindow, State
 from tests.helpers import HANG_UP, SILENCE, FakeAdapter
 
+DEMO_CODES = ["P0401", "P2463", "P0671", "P1351", "U0100", "U0FFF", "P0299", "P0401"]
+
 
 @pytest.fixture
 def server() -> Iterator[FakeAdapter]:
@@ -66,7 +68,7 @@ def test_demo_is_always_marked(qtbot: QtBot, window: MainWindow, server: FakeAda
     assert "DEMO" in window.status.text()
     assert not window.demo_button.isVisible()
     assert "DEMO" in read(qtbot, window)
-    assert codes(window) == ["P0401", "P2463", "P0671", "U0100", "P0299", "P0401"]
+    assert codes(window) == DEMO_CODES
     window.connect_button.click()
     qtbot.waitUntil(lambda: window.state is State.DISCONNECTED)
     assert "DEMO" in window.codes_page.status.text()  # the codes are still shown

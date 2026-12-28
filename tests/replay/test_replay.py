@@ -177,7 +177,7 @@ def test_speed(tmp_path: Path, original_speed: bool) -> None:
     result = read_stored(session)
     passed = time.monotonic() - before
     session.close()
-    assert isinstance(result, dict) and result["7E9"] == Value(("U0100",))
+    assert isinstance(result, dict) and result["7E9"] == Value(("U0100", "U0FFF"))
     assert 0.5 < passed < 2 if original_speed else passed < 0.3
 
 

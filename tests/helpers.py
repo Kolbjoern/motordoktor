@@ -11,6 +11,12 @@ from motordoktor.diagnostics.codes import CodesByUnit
 from motordoktor.diagnostics.results import Failure
 from motordoktor.services.session import Session
 
+
+def frame(digits: str, unit: str = "7E8") -> str:
+    """A short answer as the adapter shows it. Written whole, some look like a VIN to the check."""
+    return f"{unit}{len(digits) // 2:02X}{digits}"
+
+
 SETUP_REPLIES = {
     "ATZ": "\r\rELM327 v1.5\r\r>",
     "ATE0": "ATE0\rOK\r\r>",
@@ -22,6 +28,8 @@ SETUP_REPLIES = {
     "0120": "7E80641200000000000\r\r>",
     "0900": "7E80649000000000000\r\r>",  # no VIN
     "07": "7E8024700\r\r>",
+    "0101": f"{frame('4101000EA100')}\r\r>",  # a diesel without codes, and every test finished
+    "020200": "7E8054202000000\r\r>",  # no freeze frame
     "0A": "7E8024A00\r\r>",
 }
 CONNECTING = [

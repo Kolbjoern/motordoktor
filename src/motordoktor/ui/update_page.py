@@ -25,6 +25,9 @@ from motordoktor.services.versions import Installation, is_newer
 from motordoktor.storage.database import OLDEST_PROGRAM
 from motordoktor.ui.theme import named
 
+# Own descriptions, self-tests and freeze frames are saved from this version on
+FIRST_WITH_DETAILS = "0.7.0"
+
 
 class UpdateWorker(QObject):
     """Lives in its own thread. Everything except `cancelled` is used through signals."""
@@ -174,6 +177,8 @@ class UpdatePage(QWidget):
             # An older version ignores the file with the history, and leaves it as it is
             is_too_old = is_newer(OLDEST_PROGRAM, than=self._going_back_to)
             key = "update.ask_back_no_history" if is_too_old else "update.ask_back"
+            if not is_too_old and is_newer(FIRST_WITH_DETAILS, than=self._going_back_to):
+                key = "update.ask_back_fewer_details"
             self._set_status(key, version=self._going_back_to)
         self._show()
 
