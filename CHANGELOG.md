@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6 (2026-12-28)
+
+- Tests that updating still works after a version that failed. Nothing else is new.
+- 0.3.5 was a deliberately broken test version, and has been removed.
+
 ## 0.3.4 (2026-12-28)
 
 - The first version published on GitHub. Tests updating from there. Nothing else is new.

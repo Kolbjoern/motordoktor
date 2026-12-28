@@ -11,7 +11,8 @@ check() {
     "$engine" run --rm --security-opt label=disable -v "$PWD/dist:/deb:ro" "$1" sh -euc '
         apt-get update -qq
         DEBIAN_FRONTEND=noninteractive apt-get install -qq -y --no-install-recommends \
-            /deb/motordoktor_*_amd64.deb >/dev/null 2>&1
+            /deb/motordoktor_*_amd64.deb >/tmp/install 2>&1 || {
+            cat /tmp/install; exit 1; }
         # Listed from the file, because these small systems leave out documentation when installing.
         dpkg-deb --contents /deb/motordoktor_*_amd64.deb >/tmp/contents
         for name in README LGPL-3 GPL-3 python pyserial pyinstaller cryptography-LICENSE cffi-LICENSE ubuntu/libxcb-cursor0; do
