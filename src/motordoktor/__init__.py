@@ -1,3 +1,3 @@
 """Motordoktor reads car diagnostics through OBD-II."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

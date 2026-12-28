@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0 (not released)
+## 0.3.0 (not released)
+
+- Update from GitHub or from a file, for example on a USB drive. Only signed updates are accepted.
+- Go back to the previous version.
+- The launcher returns to the previous version by itself if a new one does not start.
+- Needs a new installation package (`.deb`), because the launcher has changed.
+
+## 0.2.0
 
 - Demo mode with a made-up car, always marked DEMO.
 - The version number is shown in the settings.

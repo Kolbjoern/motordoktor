@@ -14,7 +14,7 @@ check() {
             /deb/motordoktor_*_amd64.deb >/dev/null 2>&1
         # Listed from the file, because these small systems leave out documentation when installing.
         dpkg-deb --contents /deb/motordoktor_*_amd64.deb >/tmp/contents
-        for name in README LGPL-3 GPL-3 python pyserial pyinstaller ubuntu/libxcb-cursor0; do
+        for name in README LGPL-3 GPL-3 python pyserial pyinstaller cryptography-LICENSE cffi-LICENSE ubuntu/libxcb-cursor0; do
             grep -q "/doc/motordoktor/licenses/$name.txt" /tmp/contents || {
                 echo "Missing licence: $name"; exit 1; }
         done
@@ -27,6 +27,7 @@ timeout 10 $command || code=$?
 test "$code" = 124 # still running when the time was up
 app=$HOME/.local/share/motordoktor-app
 test -s "$app/state.json"
+test -e /tmp/motordoktor-*/started # the window opened
 ! grep -iE "error|traceback" "$app/last-start.log"
 # What a real window needs. A library that is missing here must be added to the package.
 ! LD_LIBRARY_PATH=$(echo "$app"/versions/*/_internal) \

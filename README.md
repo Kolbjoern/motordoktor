@@ -1,8 +1,8 @@
 # Motordoktor
 
 A desktop program for reading car diagnostics through OBD-II. Under development: it can read
-stored fault codes from an emulated car, but not from a real one yet, and has no installer. A demo
-mode with a made-up car is built in.
+stored fault codes from an emulated car, but not from a real one yet. A demo mode with a
+made-up car is built in, and it can update itself.
 
 ## Development
 
@@ -52,6 +52,31 @@ Run the checks:
 ```sh
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy && .venv/bin/pytest
 ```
+
+### Releases
+
+Updates are signed with a key that exists only on the owner's computer and on paper. Create it once,
+in your own terminal, and commit the public part in `src/motordoktor/services/release_key.py`:
+
+```sh
+.venv/bin/python -m tools.signing_key create
+```
+
+`confirm` checks the paper copy, and `restore` makes the key file again from it.
+
+Set the version number and the changelog, commit, and push a tag such as `v0.3.1`. GitHub then runs
+the tests, builds, and makes a draft that only the owner can see. Try it, sign it and publish it:
+
+```sh
+gh release download v0.3.1 --dir dist --clobber
+.venv/bin/python -m tools.sign_update dist/motordoktor-0.3.1-linux-x86_64.tar.gz
+gh release upload v0.3.1 dist/motordoktor-0.3.1-linux-x86_64.update
+gh release delete-asset v0.3.1 motordoktor-0.3.1-linux-x86_64.tar.gz
+gh release edit v0.3.1 --draft=false
+```
+
+The `.deb` is for the first installation, and when the launcher has changed. The `.update` file is
+for everything else. It can also be copied to a USB drive.
 
 ### Private data
 

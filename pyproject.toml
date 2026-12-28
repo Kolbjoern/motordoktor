@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
-dependencies = ["PySide6-Essentials", "pyserial"]
+dependencies = ["PySide6-Essentials", "cryptography", "pyserial"]
 
 [project.gui-scripts]
 motordoktor = "motordoktor.app:main"

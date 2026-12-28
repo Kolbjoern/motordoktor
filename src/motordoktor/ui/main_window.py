@@ -23,9 +23,11 @@ from motordoktor.diagnostics.codes import CodesByUnit
 from motordoktor.diagnostics.results import Disconnected, Failure
 from motordoktor.i18n.translator import Translator
 from motordoktor.services.settings import Settings
+from motordoktor.services.versions import Installation
 from motordoktor.ui.codes_page import FAILURE_TEXTS, CodesPage
 from motordoktor.ui.settings_page import SettingsPage
 from motordoktor.ui.theme import apply_theme, named
+from motordoktor.ui.update_page import UpdatePage
 from motordoktor.ui.worker import Worker
 
 
@@ -57,8 +59,10 @@ class MainWindow(QMainWindow):
     _read_requested = Signal()
     _disconnect_requested = Signal()
 
-    def __init__(self, data_directory: Path) -> None:
+    def __init__(self, data_directory: Path, installation: Installation | None = None) -> None:
         super().__init__()
+        self.restart_requested = False
+        self._is_updating = False
         self._settings_path = data_directory / "settings.json"
         self._settings = Settings.load(self._settings_path)
         self._translate = Translator(self._settings.language)
@@ -84,11 +88,13 @@ class MainWindow(QMainWindow):
 
         self.navigation = named(QListWidget(), "navigation")
         self.navigation.setFixedWidth(210)
-        self.navigation.addItems(["", ""])
+        self.navigation.addItems(["", "", ""])
         self.codes_page = CodesPage(self._translate)
+        self.update_page = UpdatePage(self._translate, installation)
         self.settings_page = SettingsPage(self._translate, self._settings)
         self.pages = QStackedWidget()
         self.pages.addWidget(self.codes_page)
+        self.pages.addWidget(self.update_page)
         self.pages.addWidget(self.settings_page)
         self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.navigation.setCurrentRow(0)
@@ -125,15 +131,27 @@ class MainWindow(QMainWindow):
 
         self.codes_page.read_requested.connect(self._read_codes)
         self.settings_page.changed.connect(self._apply_settings)
+        self.update_page.busy_changed.connect(self._on_update_busy)
+        self.update_page.restart_requested.connect(self._restart)
         self._apply_appearance()
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
+        self.hide()  # stopping an update may take a few seconds
+        self.update_page.stop()
         self._worker.cancel()
         self._disconnect_requested.emit()
         self._thread.quit()  # after everything already waiting in the thread
         self._thread.wait()
         super().closeEvent(event)
+
+    def _restart(self) -> None:
+        self.restart_requested = True
+        self.close()
+
+    def _on_update_busy(self, busy: bool) -> None:
+        self._is_updating = busy
+        self._show_state()
 
     def _toggle_connection(self) -> None:
         self._problem = None
@@ -190,6 +208,7 @@ class MainWindow(QMainWindow):
     def _set_state(self, state: State) -> None:
         self.state = state
         self.codes_page.set_ready(state is State.CONNECTED)
+        self.update_page.set_disconnected(state is State.DISCONNECTED)
         self._show_state()
 
     def _show_state(self) -> None:
@@ -199,8 +218,11 @@ class MainWindow(QMainWindow):
         text = self._translate(key, address=self._address)
         self.status.setText(f"{SYMBOLS[self.state]}  {text}")
         self.connect_button.setText(self._translate(ACTIONS[self.state]))
-        self.connect_button.setEnabled(self.state is not State.DISCONNECTING)
+        self.connect_button.setEnabled(
+            self.state is not State.DISCONNECTING and not self._is_updating
+        )
         self.demo_button.setText(self._translate("action.demo"))
+        self.demo_button.setDisabled(self._is_updating)
         self.demo_button.setVisible(self.state is State.DISCONNECTED)
         if self._problem:
             key, address = self._problem
@@ -222,8 +244,9 @@ class MainWindow(QMainWindow):
         assert isinstance(application, QApplication)
         apply_theme(application, self._settings.theme)
         self.setWindowTitle(self._translate("app.name"))
-        for row, key in enumerate(("nav.codes", "nav.settings")):
+        for row, key in enumerate(("nav.codes", "nav.update", "nav.settings")):
             self.navigation.item(row).setText(self._translate(key))
         self.codes_page.retranslate()
+        self.update_page.retranslate()
         self.settings_page.retranslate()
         self._show_state()

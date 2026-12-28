@@ -3,4 +3,5 @@
 #   pip-compile --generate-hashes --allow-unsafe --strip-extras requirements-build.in
 #   pip-compile --generate-hashes --allow-unsafe --strip-extras requirements-dev.in
 PySide6-Essentials
+cryptography
 pyserial

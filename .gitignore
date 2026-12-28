@@ -26,6 +26,7 @@ __pycache__/
 /.venv/
 /build/
 /dist/
+*.update
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/

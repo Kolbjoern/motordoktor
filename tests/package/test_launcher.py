@@ -86,7 +86,7 @@ def test_a_chosen_older_version_is_respected(versions: Versions, make_package: M
     prepare(versions, find_package(folder))
     make_package("0.3.0")
     prepare(versions, find_package(folder))
-    versions.set_current("0.2.0")
+    versions.switch("0.2.0", "0.3.0", trial=False)
     assert prepare(versions, find_package(folder)) == "0.2.0"
 
 
@@ -189,6 +189,98 @@ def test_nothing_to_start_is_explained(tmp_path: Path) -> None:
     process = start(folder, tmp_path / "share")
     assert TEXTS["nb"]["nothing"] in process.communicate(timeout=20)[1]
     assert process.returncode == 1
+
+
+# A program that says that its window has opened, like the real one does.
+OPENS = ': >"$MOTORDOKTOR_STARTED"; '
+
+
+def state(share: Path) -> dict[str, object]:
+    content: dict[str, object] = json.loads((share / "motordoktor-app/state.json").read_text())
+    return content
+
+
+def run(folder: Path, share: Path) -> str:
+    process = start(folder, share)
+    message = process.communicate(timeout=20)[1]
+    assert process.returncode == 0
+    return message
+
+
+def folders(share: Path) -> list[str]:
+    return sorted(path.name for path in (share / "motordoktor-app/versions").iterdir())
+
+
+def test_new_version_is_confirmed_and_the_oldest_removed(
+    make_package: MakePackage, tmp_path: Path
+) -> None:
+    share = tmp_path / "share"
+    for version in ("0.3.0", "0.3.1", "0.3.2"):
+        assert run(make_package(version, script=OPENS + "exit 0"), share) == ""
+    assert folders(share) == ["0.3.1", "0.3.2"]
+    assert state(share) == {
+        "current": "0.3.2", "previous": "0.3.1", "trial": False, "failed": None,
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("script", ["echo reason >&2; exit 3", "exit 0", "kill -SEGV $$"])
+def test_broken_version_returns_to_the_previous(
+    make_package: MakePackage, tmp_path: Path, script: str
+) -> None:
+    share = tmp_path / "share"
+    for version in ("0.3.0", "0.3.1"):
+        run(make_package(version, script=OPENS + f"echo {version}"), share)
+    folder = make_package("0.3.2", script=script)
+    message = run(folder, share)
+    assert TEXTS["nb"]["returned"].format(failed="0.3.2", version="0.3.1") in message
+    assert (share / "motordoktor-app/last-start.log").read_text() == "0.3.1\n"
+    assert folders(share) == ["0.3.0", "0.3.1"]
+    assert state(share)["previous"] == "0.3.0"
+    # The broken package is still in /opt, and must not be tried again.
+    assert run(folder, share) == ""
+    assert folders(share) == ["0.3.0", "0.3.1"]
+
+
+def test_version_that_hangs_is_stopped(
+    versions: Versions, make_package: MakePackage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare(versions, find_package(make_package("0.3.0")))
+    prepare(versions, find_package(make_package("0.3.1", script="exec sleep 60")))
+    monkeypatch.setattr(launcher, "START_TIME", 0.3)
+    with pytest.raises(launcher.NotStartedError):
+        launcher.run(versions, "0.3.1", [])
+    assert versions.give_up("0.3.1") == "0.3.0"
+
+
+def test_logging_out_during_a_trial_keeps_it(make_package: MakePackage, tmp_path: Path) -> None:
+    share = tmp_path / "share"
+    run(make_package("0.3.0", script=OPENS + "exit 0"), share)
+    assert run(make_package("0.3.1", script="kill -TERM $$"), share) == ""
+    assert state(share)["trial"] is True
+    assert state(share)["current"] == "0.3.1"
+
+
+def test_a_later_crash_does_not_return(make_package: MakePackage, tmp_path: Path) -> None:
+    """The version has worked, so going back is the user's choice."""
+    share = tmp_path / "share"
+    run(make_package("0.3.0", script=OPENS + "exit 0"), share)
+    process = start(make_package("0.3.1", script=OPENS + "exit 3"), share)
+    assert TEXTS["nb"]["stopped"] in process.communicate(timeout=20)[1]
+    assert state(share)["current"] == "0.3.1"
+
+
+def test_a_version_from_before_updates_still_works(
+    make_package: MakePackage, tmp_path: Path
+) -> None:
+    """0.2.0 never says that it has started, and its state file has only one value."""
+    share = tmp_path / "share"
+    folder = make_package("0.2.0", script="echo old")
+    run(folder, share)
+    (share / "motordoktor-app/state.json").write_text('{"current": "0.2.0"}')
+    assert run(folder, share) == ""
+    assert "0.2.0" in run(make_package("0.3.0", script="exit 1"), share)
+    assert run(folder, share) == ""
+    assert (share / "motordoktor-app/last-start.log").read_text() == "old\n"
 
 
 def test_languages_have_the_same_texts() -> None:

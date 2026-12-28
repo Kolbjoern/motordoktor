@@ -65,6 +65,16 @@ def apply_theme(application: QApplication, name: str) -> None:
             background: {c.background}; color: {c.text}; border-left: 4px solid {c.accent};
         }}
 
+        QPlainTextEdit {{
+            background: {c.surface}; border: 1px solid {c.border}; border-radius: 6px;
+            padding: 8px;
+        }}
+        QProgressBar {{
+            background: {c.surface}; border: 1px solid {c.border}; border-radius: 6px;
+            text-align: center;
+        }}
+        QProgressBar::chunk {{ background: {c.border}; border-radius: 5px; }}
+
         QTableWidget {{
             background: {c.surface}; border: 1px solid {c.border}; gridline-color: {c.border};
             selection-background-color: {c.accent}; selection-color: {c.on_accent};
