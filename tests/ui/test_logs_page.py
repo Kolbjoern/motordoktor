@@ -26,7 +26,7 @@ def window(qtbot: QtBot, tmp_path: Path) -> Iterator[MainWindow]:
     main_window = MainWindow(tmp_path)
     qtbot.addWidget(main_window)
     main_window.show()
-    main_window.navigation.setCurrentRow(2)
+    main_window.show_page("logs")
     qtbot.waitUntil(lambda: main_window.logs_page.table.rowCount() == 1)
     yield main_window
     main_window.close()
@@ -78,7 +78,7 @@ def test_list_is_updated_and_shows_replays(qtbot: QtBot, window: MainWindow) -> 
     page = window.logs_page
     page.replay_button.click()
     qtbot.waitUntil(lambda: window.state is State.CONNECTED)
-    window.navigation.setCurrentRow(2)
+    window.show_page("logs")
     qtbot.waitUntil(lambda: page.table.rowCount() == 2)
     texts = [item.text() for row in (0, 1) if (item := page.table.item(row, 1))]
     assert sorted(texts) == ["DEMO", "REPLAY (DEMO)"]

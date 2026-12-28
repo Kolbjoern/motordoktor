@@ -94,8 +94,18 @@ def read_vin(adapter: Elm327) -> VinByUnit | Failure:
         units = decode_supported(listed, 0x09, 0)
         if units and not any(VIN_REQUEST in values for values in units.values()):
             return NotSupported()
+    return ask_vin(adapter)
+
+
+def ask_vin(adapter: Elm327) -> VinByUnit | Failure:
     reply = ask(adapter, f"09{VIN_REQUEST:02X}")
     return decode_vin(reply) if isinstance(reply, Reply) else reply
+
+
+def different_vins(vin: VinByUnit | Failure) -> tuple[str, ...]:
+    """Every VIN that a control unit gave. Normally one, or none."""
+    results = vin.values() if isinstance(vin, dict) else ()
+    return tuple(sorted({result.value for result in results if isinstance(result, Value)}))
 
 
 def decode_vin(reply: Reply) -> VinByUnit:

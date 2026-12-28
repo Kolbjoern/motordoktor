@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from motordoktor.platform.installation import SYSTEM, BusyError, clean_environment, locked
 from motordoktor.services.versions import Installation, is_newer
+from motordoktor.storage.database import StorageError
 
 LATEST_RELEASE = "https://api.github.com/repos/Kolbjoern/motordoktor/releases/latest"
 VERSION = re.compile(r"\d{1,6}\.\d{1,6}\.\d{1,6}", re.ASCII)
@@ -89,9 +90,13 @@ def read_manifest(file: IO[bytes], public_key: str) -> Manifest:
 
 
 class Updater:
-    def __init__(self, installation: Installation, public_key: str) -> None:
+    def __init__(
+        self, installation: Installation, public_key: str, back_up: Callable[[str], object]
+    ) -> None:
+        """`back_up` gets the number of the new version, and is called right before the switch."""
         self._installation = installation
         self._public_key = public_key
+        self._back_up = back_up
 
     def from_file(self, path: Path) -> Offer:
         try:
@@ -180,6 +185,10 @@ class Updater:
         if (content.get("version"), content.get("launcher")) != expected:
             raise UpdateError("damaged", "the package is not what the description says")
         _start_test(program / "motordoktor", is_cancelled)
+        try:
+            self._back_up(offer.manifest.version)
+        except (OSError, StorageError) as error:
+            raise UpdateError("backup", str(error)) from error
         if not self._installation.add(program, offer.manifest.version):
             raise UpdateError("busy")
 

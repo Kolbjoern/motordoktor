@@ -37,8 +37,15 @@ EVENT_FIELDS = {
     "connecting failed": "detail",
     "disconnected": "detail",
     "closed": "detail",
+    "car check": "detail",
+    "history": "detail",
 }
-# Later, the user may write names, notes and registration numbers
+# These events only ever say one of a few things. Anything else is removed
+FIXED_DETAILS = {
+    "car check": re.compile("same|different|unknown"),
+    "history": re.compile("saved|not saved: [a-z_]+"),
+}
+# What the user writes about a car is never logged: name, registration number, notes and so on
 USER_ACTIONS = frozenset({"read stored codes", "read codes"})
 
 # Vehicle information (service 09) that is the same for every car of the same kind: supported
@@ -119,6 +126,9 @@ def _known_fields(record: Record) -> Record:
         return {"t": record["t"], "event": REMOVED}
     value = str(record.get(field, ""))
     if record["event"] == "user action" and value not in USER_ACTIONS:
+        value = REMOVED
+    fixed = FIXED_DETAILS.get(record["event"])
+    if fixed and not fixed.fullmatch(value):
         value = REMOVED
     return {"t": record["t"], "event": record["event"], field: value}
 

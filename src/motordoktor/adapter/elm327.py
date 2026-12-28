@@ -82,6 +82,7 @@ class Elm327:
         self.protocol = ""
         self.info = AdapterInfo("")
         self.first_reply: Reply | Failure = NoAnswer()
+        self.last_lines: list[str] = []  # the answer to the last request, before decoding
 
     def find_speed(self) -> int | None:
         """Try the speeds until the adapter's answer can be read. Nothing is sent to the car."""
@@ -172,9 +173,10 @@ class Elm327:
         request that writes must not use this.
         """
         failure: Failure | None = None
+        self.last_lines = []
         for _ in range(ATTEMPTS):
             try:
-                lines = self._exchange(text, REQUEST_TIMEOUT)
+                lines = self.last_lines = self._exchange(text, REQUEST_TIMEOUT)
             except NoRecordedAnswerError:
                 if failure is None:
                     raise

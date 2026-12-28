@@ -11,6 +11,7 @@ from motordoktor.connection.recording import RecordingError, read_recording
 from motordoktor.diagnostics.results import Failure
 from motordoktor.diagnostics.vehicle import VehicleInfo
 from motordoktor.services.session import Session
+from motordoktor.storage.history import History
 
 
 class Worker(QObject):
@@ -20,12 +21,12 @@ class Worker(QObject):
     connecting_failed = Signal(object)  # Failure, or None for an unexpected error
     recording_opened = Signal(object)  # Recording, before the replay starts
     recording_failed = Signal()  # the file cannot be read, so there is nothing to connect to
-    codes_read = Signal(object)  # Codes, or None for an unexpected error
+    codes_read = Signal(object)  # Scan, or None for an unexpected error
     disconnected = Signal()
 
-    def __init__(self, log_directory: Path) -> None:
+    def __init__(self, log_directory: Path, history: History | None = None) -> None:
         super().__init__()
-        self._session = Session(log_directory)
+        self._session = Session(log_directory, history)
 
     def cancel(self) -> None:
         """Safe to call from the window's thread."""
@@ -67,10 +68,14 @@ class Worker(QObject):
         else:
             self.connecting_failed.emit(result)
 
-    @Slot()
-    def read_codes(self) -> None:
+    @Slot(str)
+    def use_car(self, car_id: str) -> None:
+        self._session.use_car(car_id)
+
+    @Slot(object)
+    def read_codes(self, mileage: int | None) -> None:
         try:
-            result = self._session.read_codes()
+            result = self._session.scan(mileage)
         except Exception as error:
             self._session.note_program_error(error)
             self._session.close()

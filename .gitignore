@@ -8,12 +8,13 @@
 *.jsonl
 /logs/
 /backups/
+*.backup
 /reports/
 # Approved, anonymised test data
 !/tests/fixtures/**/*.jsonl
 
 # Written by ELM327-emulator
-/elm.log
+/elm.log*
 
 # Signing keys
 *.key

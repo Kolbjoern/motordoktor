@@ -61,7 +61,7 @@ def window(qtbot: QtBot, tmp_path: Path, updater: FakeUpdater) -> Iterator[MainW
     main_window = MainWindow(tmp_path / "data", Installation(directory, 2, running="0.3.0"))
     qtbot.addWidget(main_window)
     main_window.show()
-    main_window.navigation.setCurrentRow(3)
+    main_window.show_page("update")
     yield main_window
     main_window.close()
 
@@ -171,7 +171,7 @@ def test_not_installed(qtbot: QtBot, tmp_path: Path) -> None:
     window = MainWindow(tmp_path)
     qtbot.addWidget(window)
     window.show()
-    window.navigation.setCurrentRow(3)
+    window.show_page("update")
     page = window.update_page
     assert not page.github_button.isEnabled() and not page.file_button.isEnabled()
     assert not page.back_button.isVisible()

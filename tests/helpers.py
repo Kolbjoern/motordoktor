@@ -66,7 +66,12 @@ class FakeAdapter:
                 reply = self.replies.get(command, "OK\r\r>")
                 if reply is None:
                     return
+                # First, so that the next question cannot come before a change made there
+                self.answered(command)
                 client.sendall(reply.encode("latin-1"))
+
+    def answered(self, command: str) -> None:
+        """Something a test may want to happen between two questions."""
 
     def close(self) -> None:
         # Closing alone does not wake the thread, which would keep the port open.

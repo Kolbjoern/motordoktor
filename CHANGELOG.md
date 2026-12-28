@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+- Saved cars, with name, make, model, year, engine, registration number, VIN and notes. They can also
+  be added without a car connected.
+- The connected car is recognised by its VIN. If the VIN is new and could belong to
+  a car you have, or cannot be read, the program asks before anything is read.
+- The connected car is marked with ● in the lists. Connecting does not change what you are looking at.
+- Every reading of fault codes is saved in the car's history, with the mileage if you enter it. The
+  VIN is checked again before and after each reading, and nothing is saved if it does not match.
+- The demo and replays are never saved in the history.
+- Warns if the computer's clock is earlier than when something was last saved.
+- Cars, history and settings are backed up automatically before every update from this version on.
+- Going back to 0.5.0 leaves cars and history untouched. They are shown again after updating.
+
 ## 0.5.0
 
 - Connect to a USB adapter. The adapter and its speed are found automatically. Not yet tested with a

@@ -62,6 +62,12 @@ class Installation:
         return self._read_state().get("current") == self.running
 
     @property
+    def is_on_trial(self) -> bool:
+        """The launcher returns to another version if this one stops before its window opens."""
+        state = self._read_state()
+        return self.is_current and state.get("trial") is True and bool(state.get("previous"))
+
+    @property
     def can_go_back_to(self) -> str | None:
         """The previous version, if it is older, and can be updated again afterwards."""
         version = self._read_state().get("previous")

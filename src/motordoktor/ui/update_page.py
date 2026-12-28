@@ -2,6 +2,7 @@
 
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
@@ -20,7 +21,8 @@ from motordoktor.i18n.translator import Translator
 from motordoktor.platform.installation import SYSTEM
 from motordoktor.services.release_key import RELEASE_KEY
 from motordoktor.services.update import Offer, UpdateError, Updater
-from motordoktor.services.versions import Installation
+from motordoktor.services.versions import Installation, is_newer
+from motordoktor.storage.database import OLDEST_PROGRAM
 from motordoktor.ui.theme import named
 
 
@@ -70,7 +72,12 @@ class UpdatePage(QWidget):
     _look_requested = Signal(str)
     _install_requested = Signal(object)
 
-    def __init__(self, translate: Translator, installation: Installation | None) -> None:
+    def __init__(
+        self,
+        translate: Translator,
+        installation: Installation | None,
+        back_up: Callable[[str], object],
+    ) -> None:
         super().__init__()
         self._translate = translate
         self._installation = installation
@@ -123,7 +130,7 @@ class UpdatePage(QWidget):
         self._thread = QThread(self)
         self._worker: UpdateWorker | None = None
         if installation:
-            self._worker = UpdateWorker(Updater(installation, RELEASE_KEY))
+            self._worker = UpdateWorker(Updater(installation, RELEASE_KEY, back_up))
             self._worker.moveToThread(self._thread)
             self._look_requested.connect(self._worker.look)
             self._install_requested.connect(self._worker.install)
@@ -164,7 +171,10 @@ class UpdatePage(QWidget):
         self._offer = None
         self._going_back_to = self._installation.can_go_back_to if self._installation else None
         if self._going_back_to:
-            self._set_status("update.ask_back", version=self._going_back_to)
+            # An older version ignores the file with the history, and leaves it as it is
+            is_too_old = is_newer(OLDEST_PROGRAM, than=self._going_back_to)
+            key = "update.ask_back_no_history" if is_too_old else "update.ask_back"
+            self._set_status(key, version=self._going_back_to)
         self._show()
 
     def _confirm(self) -> None:

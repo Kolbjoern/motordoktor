@@ -351,3 +351,12 @@ def test_made_up_vin_is_not_taken_for_a_real_one() -> None:
     assert len(MADE_UP_VIN) == 17
     assert scan_text(MADE_UP_VIN + "\n" + coded(MADE_UP_VIN), []) == []
     assert isinstance(parse_reply(can(MADE_UP_VIN), "6"), Reply)
+
+
+@pytest.mark.parametrize("event", ["car check", "history"])
+def test_events_about_the_history_only_say_fixed_words(event: str) -> None:
+    for detail in ("same", "saved", "not saved: wrong_car"):
+        kept = anonymise(recording((f"event:{event}", detail)))[-1]["detail"]
+        assert kept in (detail, REMOVED)
+    for detail in ("saved to Grandma", "not saved: wrong_car ZZ", "same ", "Grandma"):
+        assert anonymise(recording((f"event:{event}", detail)))[-1]["detail"] == REMOVED

@@ -33,6 +33,7 @@ def connect(qtbot: QtBot, window: MainWindow) -> None:
     window.connect_button.click()
     assert window.state is State.CONNECTING
     qtbot.waitUntil(lambda: window.state is State.CONNECTED)
+    window.question.refuse_button.click()  # this car gives no VIN
 
 
 def codes(window: MainWindow) -> list[str]:

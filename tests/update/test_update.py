@@ -29,6 +29,7 @@ from motordoktor.services.update import (
     signed_manifest,
 )
 from motordoktor.services.versions import Installation
+from motordoktor.storage.database import StorageError
 
 KEY = Ed25519PrivateKey.generate()  # never accepted by a real version
 PUBLIC_KEY = KEY.public_key().public_bytes_raw().hex()
@@ -88,7 +89,7 @@ def installation(directory: Path) -> Installation:
 
 @pytest.fixture
 def updater(installation: Installation) -> Updater:
-    return Updater(installation, PUBLIC_KEY)
+    return Updater(installation, PUBLIC_KEY, lambda _: None)
 
 
 def install(updater: Updater, offer: Offer) -> list[int]:
@@ -118,6 +119,36 @@ def test_update_from_a_file(updater: Updater, directory: Path, tmp_path: Path) -
     )  # fmt: skip
     assert installed.installed() == ["0.3.0", "0.3.1"]
     assert not list((directory / "versions").glob(".*"))
+
+
+def test_backup_is_made_right_before_the_switch(
+    installation: Installation, directory: Path, tmp_path: Path
+) -> None:
+    made: list[tuple[str, str | None]] = []
+
+    def back_up(version: str) -> None:
+        made.append((version, launcher.Versions(directory).current))
+
+    updater = Updater(installation, PUBLIC_KEY, back_up)
+    with pytest.raises(UpdateError, match="start_test"):
+        install(updater, from_bytes(updater, update_file("0.3.1", "exit 1"), tmp_path))
+    assert made == []  # one that is refused does not push out an earlier backup
+    install(updater, from_bytes(updater, update_file("0.3.1"), tmp_path))
+    assert made == [("0.3.1", "0.3.0")]
+
+
+@pytest.mark.parametrize("error", [OSError("full"), StorageError("failed")])
+def test_no_update_without_a_backup(
+    installation: Installation, directory: Path, tmp_path: Path, error: Exception
+) -> None:
+    def fail(_: str) -> None:
+        raise error
+
+    updater = Updater(installation, PUBLIC_KEY, fail)
+    before = snapshot(directory)
+    with pytest.raises(UpdateError, match="backup"):
+        install(updater, from_bytes(updater, update_file("0.3.1"), tmp_path))
+    assert snapshot(directory) == before
 
 
 def test_go_back_and_update_again(updater: Updater, directory: Path, tmp_path: Path) -> None:
@@ -445,5 +476,5 @@ def test_no_internet(updater: Updater) -> None:
 
 if __name__ == "__main__":  # the made-up program in the test above updates itself with this
     app, running, new = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-    this = Updater(Installation(app, 2, running), (app.parent / "key").read_text())
+    this = Updater(Installation(app, 2, running), (app.parent / "key").read_text(), print)
     install(this, this.from_file(app.parent / f"{new}.update"))

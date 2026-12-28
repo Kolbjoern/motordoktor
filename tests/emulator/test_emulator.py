@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from motordoktor.diagnostics.results import Disconnected, Value
-from motordoktor.diagnostics.vehicle import VehicleInfo
+from motordoktor.diagnostics.vehicle import VehicleInfo, different_vins
+from motordoktor.services.identify import make_from_vin
 from motordoktor.services.reports import list_logs, make_report
 from motordoktor.services.session import Session
 from tests.helpers import CONNECTING, read_log, read_stored, sent
@@ -81,6 +82,18 @@ def test_the_car_describes_itself(emulator: Start, tmp_path: Path) -> None:
     assert isinstance(info.vin, dict) and isinstance(info.vin["7E8"], Value)
     (log,) = list_logs(tmp_path)
     assert info.vin["7E8"].value not in make_report(log.path, anonymous=True)
+
+
+@pytest.mark.parametrize(("car", "expected"), [("caddy-2014", True), ("no-vin", False)])
+def test_choice_of_car(emulator: Start, tmp_path: Path, car: str, expected: bool) -> None:
+    port, _ = emulator("--car", car, "0133")
+    session = Session(tmp_path)
+    info = session.connect("127.0.0.1", port)
+    assert isinstance(info, VehicleInfo)
+    assert [make_from_vin(vin) for vin in different_vins(info.vin)] == ["Volkswagen"] * expected
+    codes = session.scan().codes  # nothing is shown if the car seems to have been changed
+    assert codes and codes["stored"] == {"7E8": Value(("P0133",))}
+    session.close()
 
 
 def test_emulator_stops_during_a_reading(emulator: Start, tmp_path: Path) -> None:

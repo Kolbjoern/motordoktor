@@ -120,7 +120,7 @@ def test_failed_adapter_is_explained(
 
 
 def test_car_page(qtbot: QtBot, window: MainWindow, system: System) -> None:
-    window.navigation.setCurrentRow(0)
+    window.show_page("car")
     page = window.car_page
     assert page.isVisible() and page.status.isVisible()
     system.ports = [PORT]

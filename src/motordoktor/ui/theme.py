@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QWidget
 
+CONNECTED = "●"  # in front of the connected car, everywhere. Never only a colour
 ICONS = Path(__file__).parent / "icons"
 
 
@@ -75,6 +76,14 @@ def apply_theme(application: QApplication, name: str) -> None:
         QListWidget#navigation::item:selected {{
             background: {c.background}; color: {c.text}; border-left: 4px solid {c.accent};
         }}
+
+        QListWidget#cars {{
+            background: {c.surface}; border: 1px solid {c.border}; border-radius: 6px;
+        }}
+        QListWidget#cars::item {{ padding: 10px 12px; }}
+        QListWidget#cars::item:selected {{ background: {c.accent}; color: {c.on_accent}; }}
+        QListWidget#cars:disabled {{ color: {c.muted}; border-style: dashed; }}
+        QLineEdit:read-only {{ background: transparent; border-style: dashed; }}
 
         QPlainTextEdit {{
             background: {c.surface}; border: 1px solid {c.border}; border-radius: 6px;

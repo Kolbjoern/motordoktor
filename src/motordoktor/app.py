@@ -24,7 +24,15 @@ def main() -> int:
     application.setStyle("Fusion")  # looks the same on every system
     if START_TEST in sys.argv:
         return start_test(application)
-    window = MainWindow(user_data(), Installation.find())
+    installation = Installation.find()
+    window = MainWindow(user_data(), installation)
+    problem = window.history_problem
+    # A new version that cannot use the history is given up, and the launcher returns to the one
+    # before. A damaged file is no better there, so then the window opens and explains it.
+    if problem and problem.key != "damaged" and installation and installation.is_on_trial:
+        print(f"History: {problem}", file=sys.stderr)
+        window.close()
+        return 1
     window.show()
     QTimer.singleShot(0, report_started)  # after the window has been drawn
     code = application.exec()
@@ -37,4 +45,8 @@ def start_test(application: QApplication) -> int:
         window = MainWindow(Path(directory))
         window.show()
         QTimer.singleShot(0, window.close)
-        return application.exec()
+        code = application.exec()
+        if window.history_problem:
+            print(f"History: {window.history_problem}", file=sys.stderr)
+            return 1
+        return code
