@@ -6,19 +6,21 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from motordoktor.connection.ports import UsbPort
 from motordoktor.connection.recording import RecordingError, read_recording
 from motordoktor.diagnostics.results import Failure
+from motordoktor.diagnostics.vehicle import VehicleInfo
 from motordoktor.services.session import Session
 
 
 class Worker(QObject):
     """Lives in its own thread. Everything except `cancel` is called through signals."""
 
-    connected = Signal()
+    connected = Signal(object)  # VehicleInfo
     connecting_failed = Signal(object)  # Failure, or None for an unexpected error
     recording_opened = Signal(object)  # Recording, before the replay starts
     recording_failed = Signal()  # the file cannot be read, so there is nothing to connect to
-    codes_read = Signal(object)  # CodesByUnit or Failure, or None for an unexpected error
+    codes_read = Signal(object)  # Codes, or None for an unexpected error
     disconnected = Signal()
 
     def __init__(self, log_directory: Path) -> None:
@@ -32,6 +34,10 @@ class Worker(QObject):
     @Slot(str, int)
     def connect_to(self, host: str, port: int) -> None:
         self._connect(lambda: self._session.connect(host, port))
+
+    @Slot(object, int)
+    def connect_to_usb(self, port: UsbPort, last_speed: int) -> None:
+        self._connect(lambda: self._session.connect_usb(port, last_speed))
 
     @Slot()
     def connect_to_demo(self) -> None:
@@ -48,23 +54,25 @@ class Worker(QObject):
         self.recording_opened.emit(recording)
         self._connect(lambda: self._session.connect_replay(recording, original_speed))
 
-    def _connect(self, connect: Callable[[], Failure | None]) -> None:
+    def _connect(self, connect: Callable[[], VehicleInfo | Failure]) -> None:
         try:
-            failure = connect()
-        except Exception:
+            result = connect()
+        except Exception as error:
+            self._session.note_program_error(error)
             self._session.close()
             self.connecting_failed.emit(None)
             raise  # shown in the terminal, and never hidden
-        if failure:
-            self.connecting_failed.emit(failure)
+        if isinstance(result, VehicleInfo):
+            self.connected.emit(result)
         else:
-            self.connected.emit()
+            self.connecting_failed.emit(result)
 
     @Slot()
     def read_codes(self) -> None:
         try:
-            result = self._session.read_stored_codes()
-        except Exception:
+            result = self._session.read_codes()
+        except Exception as error:
+            self._session.note_program_error(error)
             self._session.close()
             self.codes_read.emit(None)
             self.disconnected.emit()

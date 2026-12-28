@@ -14,26 +14,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from motordoktor.diagnostics.codes import CodesByUnit
-from motordoktor.diagnostics.results import (
-    Disconnected,
-    Failure,
-    Garbled,
-    NoAnswer,
-    NotRecorded,
-    NotSupported,
-    Value,
-)
+from motordoktor.diagnostics.codes import Codes, CodesByUnit
+from motordoktor.diagnostics.results import Failure, Value
 from motordoktor.i18n.translator import Translator
+from motordoktor.ui.failures import explain
 from motordoktor.ui.theme import named
-
-FAILURE_TEXTS: dict[type, str] = {
-    NotSupported: "failure.not_supported",
-    NoAnswer: "failure.no_answer",
-    Garbled: "failure.garbled",
-    Disconnected: "failure.disconnected",
-    NotRecorded: "failure.not_recorded",
-}
 
 
 class CodesPage(QWidget):
@@ -43,7 +28,7 @@ class CodesPage(QWidget):
         super().__init__()
         self._translate = translate
         self._status_key = "codes.not_connected"
-        self._result: CodesByUnit | Failure | None = None
+        self._result: Codes | None = None
         self._time = ""
         self._mark: str | None = None  # text key, when the codes are not from a connected car
 
@@ -51,7 +36,7 @@ class CodesPage(QWidget):
         self.button = named(QPushButton(), "primary")
         self.button.clicked.connect(self.read_requested)
         self.status = QLabel(wordWrap=True)
-        self.table = QTableWidget(0, 2)
+        self.table = QTableWidget(0, 3)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().hide()
@@ -85,7 +70,7 @@ class CodesPage(QWidget):
         self._status_key = "codes.reading"
         self._show()
 
-    def show_result(self, result: CodesByUnit | Failure | None) -> None:
+    def show_result(self, result: Codes | None) -> None:
         self._time = f"{datetime.now():%H:%M}"
         self._result = result
         self._status_key = "failure.unexpected"  # only used without a result
@@ -96,21 +81,19 @@ class CodesPage(QWidget):
         self.button.setText(self._translate("action.read_codes"))
         self._scope.setText(self._translate("codes.scope"))
         self.table.setHorizontalHeaderLabels(
-            [self._translate("codes.column.code"), self._translate("codes.column.unit")]
+            [self._translate(f"codes.column.{name}") for name in ("code", "kind", "unit")]
         )
         self._show()
 
     def _show(self) -> None:
-        rows: list[tuple[str, str]] = []
+        rows: list[tuple[str, str, str]] = []
         if self._result is None:
             text = self._translate(self._status_key)
-        elif not isinstance(self._result, dict):
-            text = self._translate(FAILURE_TEXTS[type(self._result)])
         else:
             text, rows = self._describe(self._result)
-        if self._result is not None and self._mark:
-            # The result stays after disconnecting, so it needs its own mark
-            text = self._translate(self._mark) + "\n" + text
+            if self._mark:
+                # The result stays after disconnecting, so it needs its own mark
+                text = self._translate(self._mark) + "\n" + text
         self.status.setText(text)
         self.table.setRowCount(len(rows))
         for row, values in enumerate(rows):
@@ -118,7 +101,23 @@ class CodesPage(QWidget):
                 self.table.setItem(row, column, QTableWidgetItem(value))
         self.table.setVisible(bool(rows))
 
-    def _describe(self, result: CodesByUnit) -> tuple[str, list[tuple[str, str]]]:
+    def _describe(self, codes: Codes) -> tuple[str, list[tuple[str, str, str]]]:
+        rows: list[tuple[str, str, str]] = []
+        lines = [self._translate("codes.time", time=self._time)]
+        failures = [result for result in codes.values() if not isinstance(result, dict)]
+        if len(failures) == len(codes) and len(set(map(type, failures))) == 1:
+            return "\n".join([*lines, explain(failures[0], self._translate)]), []
+        for kind, result in codes.items():
+            name = self._translate(f"codes.kind.{kind}")
+            found, summary = self._describe_kind(result)
+            rows += [(code, name, unit) for code, unit in found]
+            lines.append(f"{name}: {summary}")
+        return "\n".join(lines), rows
+
+    def _describe_kind(self, result: CodesByUnit | Failure) -> tuple[list[tuple[str, str]], str]:
+        """Return the codes with their control units, and one line about them."""
+        if not isinstance(result, dict):
+            return [], explain(result, self._translate)
         rows: list[tuple[str, str]] = []
         problems: list[str] = []
         for unit, unit_result in result.items():
@@ -126,15 +125,14 @@ class CodesPage(QWidget):
             if isinstance(unit_result, Value):
                 rows += [(code, name) for code in unit_result.value]
             else:
-                problem = self._translate(FAILURE_TEXTS[type(unit_result)])
+                problem = explain(unit_result, self._translate)
                 problems.append(self._translate("unit.problem", unit=name, problem=problem))
-
-        lines: list[str] = []
+        parts: list[str] = []
         if rows:
             key = "codes.found.one" if len(rows) == 1 else "codes.found.many"
-            lines.append(self._translate(key, count=len(rows), time=self._time))
+            parts.append(self._translate(key, count=len(rows)))
         elif not problems:
-            lines.append(self._translate("codes.none", time=self._time))
+            parts.append(self._translate("codes.none"))
         if problems:
-            lines += [self._translate("codes.incomplete"), *problems]
-        return "\n".join(lines), rows
+            parts += [self._translate("codes.incomplete"), *problems]
+        return rows, " ".join(parts)

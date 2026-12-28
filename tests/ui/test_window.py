@@ -51,7 +51,7 @@ def test_connect_read_and_disconnect(qtbot: QtBot, window: MainWindow) -> None:
     assert not window.codes_page.button.isEnabled()
     connect(qtbot, window)
     assert "Tilkoblet" in window.status.text()
-    assert "3 feilkoder funnet" in read(qtbot, window)
+    assert "Lagret: 3 feilkoder." in read(qtbot, window)
     assert codes(window) == ["P0143", "P0196", "P0234"]
     window.connect_button.click()
     qtbot.waitUntil(lambda: window.state is State.DISCONNECTED)
@@ -65,7 +65,7 @@ def test_demo_is_always_marked(qtbot: QtBot, window: MainWindow, server: FakeAda
     assert "DEMO" in window.status.text()
     assert not window.demo_button.isVisible()
     assert "DEMO" in read(qtbot, window)
-    assert codes(window) == ["P0401", "P2463", "P0671", "U0100"]
+    assert codes(window) == ["P0401", "P2463", "P0671", "U0100", "P0299", "P0401"]
     window.connect_button.click()
     qtbot.waitUntil(lambda: window.state is State.DISCONNECTED)
     assert "DEMO" in window.codes_page.status.text()  # the codes are still shown
@@ -83,13 +83,13 @@ def test_version_is_shown(window: MainWindow) -> None:
 @pytest.mark.parametrize(
     ("reply", "text"),
     [
-        ("7E8024300\r\r>", "Ingen feilkoder funnet"),
-        ("7E80443010133\r\r>", "1 feilkode funnet"),
-        ("NO DATA\r\r>", "Bilen svarte ikke"),
-        ("CAN ERROR\r\r>", "uleselig"),
+        ("7E8024300\r\r>", "Lagret: Ingen feilkoder."),
+        ("7E80443010133\r\r>", "Lagret: 1 feilkode."),
+        ("NO DATA\r\r>", "Lagret: Bilen svarer, men ikke på dette"),
+        ("CAN ERROR\r\r>", "gang på gang"),
         ("7E8037F0311\r\r>", "7E8: Støttes ikke"),
         ("7E8024300\rxx\r\r>", "ufullstendig"),
-        (HANG_UP, "Forbindelsen ble brutt"),
+        (HANG_UP, "Forbindelsen til adapteren ble brutt"),
     ],
 )
 def test_result_texts(
@@ -99,7 +99,7 @@ def test_result_texts(
     connect(qtbot, window)
     status = read(qtbot, window)
     assert text in status
-    assert ("Ingen feilkoder" in status) == (reply == "7E8024300\r\r>")
+    assert ("Lagret: Ingen feilkoder" in status) == (reply == "7E8024300\r\r>")
     if reply is HANG_UP:
         qtbot.waitUntil(lambda: window.state is State.DISCONNECTED)
 

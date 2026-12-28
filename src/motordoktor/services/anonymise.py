@@ -27,6 +27,9 @@ REMOVED = "[removed]"
 HEADER_FIELDS = ("log_format", "program", "started", "system")
 EVENT_FIELDS = {
     "adapter": "identity",
+    "speed": "baud",
+    "not accepted": "settings",
+    "program error": "where",  # but not the error itself, which could quote anything
     "protocol": "number",
     "blocked": "text",
     "user action": "detail",
@@ -36,7 +39,7 @@ EVENT_FIELDS = {
     "closed": "detail",
 }
 # Later, the user may write names, notes and registration numbers
-USER_ACTIONS = frozenset({"read stored codes"})
+USER_ACTIONS = frozenset({"read stored codes", "read codes"})
 
 # Vehicle information (service 09) that is the same for every car of the same kind: supported
 # values, message counts, calibration, use of the self-tests and names of control units.
@@ -52,7 +55,8 @@ PERSONAL_ANSWER = re.compile(
 )
 ADAPTER_MESSAGE = re.compile(
     r"(NO DATA|UNABLE TO CONNECT|STOPPED|OK|\?|BUFFER FULL|ERR\d\d|ELM327 v\d\.\d\w?"
-    r"|(CAN|BUS|FB|DATA|<DATA|<RX) ERROR|BUS BUSY|LV RESET|LP ALERT|ACT ALERT|ERROR)"
+    r"|(CAN|BUS|FB|DATA|<DATA|<RX) ERROR|BUS BUSY|FC RX TIMEOUT|OUT OF MEMORY"
+    r"|UART RX OVERFLOW|LV RESET|LP ALERT|ACT ALERT|ERROR)"
 )
 LINE_ERROR = re.compile(r"\s*<(DATA|RX) ERROR$")
 

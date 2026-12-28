@@ -7,9 +7,9 @@ from text that is not on the lists below. There is no way around it, not even in
 import re
 from dataclasses import dataclass
 
-# Adapter settings, from the ELM327 data sheet (ELM327DSL). None of them changes anything
-# permanently: `SP 0` is documented not to write to EEPROM, unlike `SP 00`, and `M0` stops the
-# adapter from saving the protocol it finds.
+# Adapter commands, from the ELM327 data sheet (ELM327DSL) and OBDLink's manual (FRPM). None of them
+# changes anything permanently: `SP 0` is documented not to write to EEPROM, unlike `SP 00`, and
+# `M0` stops the adapter from saving the protocol it finds.
 ADAPTER_COMMANDS = frozenset(
     {
         "ATZ",  # reset
@@ -20,6 +20,9 @@ ADAPTER_COMMANDS = frozenset(
         "ATM0",  # do not save the protocol
         "ATSP0",  # find the protocol automatically
         "ATDPN",  # show the protocol number
+        "ATI",  # show the name, without a reset
+        "ATRV",  # show the voltage
+        "STDI",  # show the name of an OBDLink adapter. Others answer "?"
     }
 )
 

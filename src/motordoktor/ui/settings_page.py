@@ -22,7 +22,7 @@ LANGUAGE_NAMES = {"nb": "Norsk", "en": "English"}  # always in the language itse
 class SettingsPage(QWidget):
     changed = Signal()
 
-    def __init__(self, translate: Translator, settings: Settings) -> None:
+    def __init__(self, translate: Translator, settings: Settings, has_emulator: bool) -> None:
         super().__init__()
         self._translate = translate
         self._settings = settings
@@ -66,6 +66,10 @@ class SettingsPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(16)
+        # The emulator is a tool for developers, and is not installed on other computers
+        for widget in (self.host, self.port):
+            form.setRowVisible(widget, has_emulator)
+        self._note.setVisible(has_emulator)
         layout.addWidget(self._title)
         layout.addLayout(form)
         layout.addWidget(self._note)

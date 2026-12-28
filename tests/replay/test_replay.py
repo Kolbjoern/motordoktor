@@ -16,10 +16,11 @@ from motordoktor.connection.recording import Recording, RecordingError, parse_re
 from motordoktor.connection.recording import read_recording as read
 from motordoktor.connection.replay import ReplayConnection
 from motordoktor.diagnostics.results import Disconnected, NotRecorded, Value
+from motordoktor.diagnostics.vehicle import VehicleInfo
 from motordoktor.safety.gate import ApprovedCommand, BlockedCommandError
 from motordoktor.services.reports import make_report
 from motordoktor.services.session import Session
-from tests.helpers import HANG_UP, SILENCE, FakeAdapter, read_log, sent
+from tests.helpers import HANG_UP, SILENCE, FakeAdapter, read_log, read_stored, sent
 
 THREE_CODES = "7E81008430301430196\r7E82102340000000000\r\r>"
 
@@ -31,7 +32,7 @@ def only_log(directory: Path) -> Path:
 
 def use(session: Session, connect: Callable[[], object], readings: int) -> list[object]:
     results = [connect()]
-    results += [session.read_stored_codes() for _ in range(readings)]
+    results += [read_stored(session) for _ in range(readings)]
     session.close()
     return results
 
@@ -103,9 +104,9 @@ def demo_recording(directory: Path, readings: int = 1) -> Recording:
 
 def test_no_recorded_answer(tmp_path: Path) -> None:
     session = Session(tmp_path / "b")
-    assert session.connect_replay(demo_recording(tmp_path / "a")) is None
-    assert isinstance(session.read_stored_codes(), dict)
-    assert session.read_stored_codes() == NotRecorded("03")
+    assert isinstance(session.connect_replay(demo_recording(tmp_path / "a")), VehicleInfo)
+    assert isinstance(read_stored(session), dict)
+    assert read_stored(session) == NotRecorded("03")
     assert session.is_connected
     session.close()
 
@@ -122,7 +123,7 @@ def test_the_log_of_a_replay_is_marked(tmp_path: Path) -> None:
     recording = demo_recording(tmp_path / "a")
     for name in "bc":  # a replay of a replay too
         session = Session(tmp_path / name)
-        assert session.connect_replay(recording) is None
+        assert isinstance(session.connect_replay(recording), VehicleInfo)
         session.close()
         recording = read(only_log(tmp_path / name))
         assert recording.connection == "replay of demo"
@@ -173,7 +174,7 @@ def test_speed(tmp_path: Path, original_speed: bool) -> None:
     session = Session(tmp_path / "b")
     session.connect_replay(Recording(recording.header, tuple(slower)), original_speed)
     before = time.monotonic()
-    result = session.read_stored_codes()
+    result = read_stored(session)
     passed = time.monotonic() - before
     session.close()
     assert isinstance(result, dict) and result["7E9"] == Value(("U0100",))
@@ -185,8 +186,8 @@ def test_log_that_was_cut_off(tmp_path: Path) -> None:
     text = only_log(tmp_path / "a").read_text(encoding="utf-8")
     recording = parse_recording(text[: text.index('"03') + 8])  # in the middle of a record
     session = Session(tmp_path / "b")
-    assert session.connect_replay(recording) is None
-    assert isinstance(session.read_stored_codes(), NotRecorded | Disconnected)
+    assert isinstance(session.connect_replay(recording), VehicleInfo)
+    assert isinstance(read_stored(session), NotRecorded | Disconnected)
     session.close()
 
 

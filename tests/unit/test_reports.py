@@ -16,6 +16,7 @@ from motordoktor.services.reports import (
     suggested_name,
 )
 from motordoktor.services.session import Session
+from tests.helpers import read_stored
 
 ROOT = Path(__file__).parents[2]
 
@@ -24,7 +25,7 @@ ROOT = Path(__file__).parents[2]
 def log(tmp_path: Path) -> Path:
     session = Session(tmp_path / "logs")
     session.connect_demo()
-    session.read_stored_codes()
+    read_stored(session)
     session.close()
     (path,) = (tmp_path / "logs").glob("*/*.jsonl")
     return path

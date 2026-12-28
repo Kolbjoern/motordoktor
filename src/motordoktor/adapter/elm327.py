@@ -9,14 +9,21 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from motordoktor.connection.base import Connection, ConnectionLostError
-from motordoktor.diagnostics.results import Failure, Garbled, NoAnswer
+from motordoktor.connection.base import (
+    Connection,
+    ConnectionLostError,
+    NoRecordedAnswerError,
+)
+from motordoktor.diagnostics.results import CanError, Failure, Garbled, NoAnswer
 from motordoktor.safety.gate import ApprovedCommand, BlockedCommandError
 
 PROMPT = b">"
 MAX_REPLY = 64 * 1024
 
 SETUP = ("ATE0", "ATL0", "ATS0", "ATM0", "ATH1", "ATSP0")
+NEEDED = ("ATH1", "ATSP0")  # the program can work without the others. Some clones lack them
+ATTEMPTS = 3
+SPEED_TIMEOUT = 1.0
 RESET_TIMEOUT = 5.0
 SETTING_TIMEOUT = 3.0
 REQUEST_TIMEOUT = 10.0
@@ -24,6 +31,7 @@ SEARCH_TIMEOUT = 40.0  # trying every protocol, including the slow older ones
 
 # Progress messages, which may be on the same line as what follows them
 PROGRESS = re.compile(r"^(SEARCHING\.*|BUS INIT:\s*\.*\s*(OK)?)\s*")
+ADAPTER_NAME = re.compile(r"[ -~]*[A-Za-z]{3}[ -~]*")  # readable, unlike at a wrong speed
 CAR_SILENT = ("NO DATA", "UNABLE TO CONNECT")
 # After these, the adapter has lost its settings or is about to turn off
 ADAPTER_RESTARTED = ("LV RESET", "ERR94", "LP ALERT", "ACT ALERT")
@@ -58,30 +66,92 @@ class Reply:
     is_can: bool
 
 
+@dataclass(frozen=True, slots=True)
+class AdapterInfo:
+    name: str
+    speed: int | None = None
+    voltage: str = ""
+    missing: tuple[str, ...] = ()  # settings it did not accept
+    is_obdlink: bool = False
+
+
 class Elm327:
     def __init__(self, connection: Connection, is_cancelled: Callable[[], bool]) -> None:
         self._connection = connection
         self._is_cancelled = is_cancelled
         self.protocol = ""
+        self.info = AdapterInfo("")
+        self.first_reply: Reply | Failure = NoAnswer()
+
+    def find_speed(self) -> int | None:
+        """Try the speeds until the adapter's answer can be read. Nothing is sent to the car."""
+        for speed in self._connection.speeds:
+            self._connection.use_speed(speed)
+            for _ in range(2):
+                self._drain()
+                received = self._ask("ATI", SPEED_TIMEOUT)
+                if not received:
+                    break
+                lines = _split_lines(received, "ATI")
+                if PROMPT in received and any(ADAPTER_NAME.fullmatch(line) for line in lines):
+                    return speed
+                # The first command may be joined to what it received at a wrong speed
+        if self._connection.speeds:
+            raise AdapterError("No readable answer at any speed")
+        return None
 
     def set_up(self) -> str:
-        """Reset the adapter and prepare it. Returns the name it reports."""
-        while self._connection.receive():  # leftovers from earlier use
-            self._check_cancelled()
+        """Find the speed, reset the adapter and test what it can do. Returns its name.
+
+        Clones report false version numbers, so only what it accepts counts.
+        """
+        speed = self.find_speed()
+        self._drain()
         identity = " ".join(self._exchange("ATZ", RESET_TIMEOUT))
         if not identity:
             raise AdapterError("No identification from the adapter")
+        missing: list[str] = []
         for setting in SETUP:
             lines = self._exchange(setting, SETTING_TIMEOUT)
-            if lines != ["OK"]:
+            if lines == ["OK"]:
+                continue
+            if setting in NEEDED:
                 raise AdapterError(f"The adapter did not accept {setting}: {lines}")
+            missing.append(setting)
         self._connection.log.event("adapter", identity=identity)
+        if missing:
+            self._connection.log.event("not accepted", settings=" ".join(missing))
+        obdlink = self._look_up("STDI", r"OBDLink .+")
+        voltage = self._look_up("ATRV", r"\d{1,2}\.\d ?V")
+        self.info = AdapterInfo(
+            obdlink or identity, speed, voltage, tuple(missing), is_obdlink=bool(obdlink)
+        )
         return identity
+
+    def _look_up(self, command: str, pattern: str) -> str:
+        """Ask for something the program can do without. Returns "" without a usable answer."""
+        try:
+            text = " ".join(self._exchange(command, SETTING_TIMEOUT))
+        except NoRecordedAnswerError:  # a replay of a log from an older version
+            return ""
+        return text if re.fullmatch(pattern, text) else ""
+
+    def _drain(self) -> None:
+        """Throw away leftovers from earlier use."""
+        deadline = time.monotonic() + SETTING_TIMEOUT
+        while self._connection.receive() and time.monotonic() < deadline:
+            self._check_cancelled()  # the next command stops an adapter that keeps sending
 
     def find_car(self) -> Failure | None:
         """Let the adapter find the car's protocol. Returns None when it is found."""
-        # The answer itself is not used until step 0.5, but it must come from a car.
         lines = self._exchange("0100", SEARCH_TIMEOUT)
+        for _ in range(ATTEMPTS - 1):
+            if not isinstance(_find_failure(lines), CanError):
+                break  # after UNABLE TO CONNECT, every protocol has already been tried
+            try:
+                lines = self._exchange("0100", SEARCH_TIMEOUT)
+            except NoRecordedAnswerError:
+                break
         if failure := _find_failure(lines):
             return failure
         protocol = "".join(self._exchange("ATDPN", SETTING_TIMEOUT)).removeprefix("A")
@@ -91,16 +161,55 @@ class Elm327:
         if not any(message.data[:2] == b"\x41\x00" for message in reply.messages):
             return Garbled(f"Unexpected answer to 0100: {lines}")
         self.protocol = protocol
+        self.first_reply = reply
         self._connection.log.event("protocol", number=protocol)
         return None
 
     def request(self, text: str) -> Reply | Failure:
-        """Send an OBD-II request to the car."""
-        lines = self._exchange(text, REQUEST_TIMEOUT)
-        return _find_failure(lines) or parse_reply(lines, self.protocol)
+        """Send an OBD-II request to the car. Repeated if there is no answer.
+
+        Everything the safety gate lets through only reads, so repeating changes nothing. A
+        request that writes must not use this.
+        """
+        failure: Failure | None = None
+        for _ in range(ATTEMPTS):
+            try:
+                lines = self._exchange(text, REQUEST_TIMEOUT)
+            except NoRecordedAnswerError:
+                if failure is None:
+                    raise
+                return failure  # a replay of a log from a version that did not repeat
+            failure = _find_failure(lines)
+            if failure is None:
+                return parse_reply(lines, self.protocol)
+            if not isinstance(failure, NoAnswer | CanError):
+                return failure
+        if isinstance(failure, NoAnswer) and self._car_answers():
+            return NoAnswer(failure.detail, car_is_there=True)
+        assert failure
+        return failure
+
+    def _car_answers(self) -> bool:
+        """Every car must answer this request, so it shows if the car is still there."""
+        try:
+            return _find_failure(self._exchange("0100", REQUEST_TIMEOUT)) is None
+        except NoRecordedAnswerError:
+            return False
 
     def _exchange(self, text: str, timeout: float) -> list[str]:
         """Send a command and wait for the prompt, as the data sheet requires."""
+        received = self._ask(text, timeout)
+        if PROMPT not in received:
+            # A late reply could be mistaken for the reply to the next request.
+            raise AdapterError(f"The adapter did not finish its reply to {text}")
+        lines = _split_lines(received, text)
+        for line in lines:
+            if any(message in line for message in ADAPTER_RESTARTED):
+                raise AdapterError(line)
+        return lines
+
+    def _ask(self, text: str, timeout: float) -> bytes:
+        """Return what arrives until the prompt, or until the time is up."""
         try:
             command = ApprovedCommand(text)
         except BlockedCommandError:
@@ -112,14 +221,10 @@ class Elm327:
         while PROMPT not in received:
             self._check_cancelled()
             received += self._connection.receive()
-            if time.monotonic() > deadline or len(received) > MAX_REPLY:
-                # A late reply could be mistaken for the reply to the next request.
-                raise AdapterError(f"The adapter did not finish its reply to {text}")
-        lines = _split_lines(bytes(received), text)
-        for line in lines:
-            if any(message in line for message in ADAPTER_RESTARTED):
-                raise AdapterError(line)
-        return lines
+            is_late = time.monotonic() > deadline or self._connection.is_silent
+            if is_late or len(received) > MAX_REPLY:
+                break
+        return bytes(received)
 
     def _check_cancelled(self) -> None:
         if self._is_cancelled():
@@ -140,6 +245,8 @@ def _find_failure(lines: list[str]) -> Failure | None:
     for line in lines:
         if any(message in line for message in CAR_SILENT):
             return NoAnswer(line)
+    if any("CAN ERROR" in line for line in lines):
+        return CanError(" / ".join(lines))
     if not any(_is_hex(line) for line in lines):
         return Garbled(" / ".join(lines))
     return None

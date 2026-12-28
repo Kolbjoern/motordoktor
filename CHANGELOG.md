@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Connect to a USB adapter. The adapter and its speed are found automatically. Not yet tested with a
+  real adapter or a real car.
+- Read pending and permanent fault codes, in addition to the stored ones.
+- A page about the car: adapter, battery voltage, protocol, VIN and supported values.
+- Asks a few times if the car does not answer, and keeps what was read if the connection is lost.
+- Explains CAN ERROR, a port that is in use or not accessible, and an adapter taken by brltty.
+
 ## 0.4.0
 
 - A list of all communication logs.

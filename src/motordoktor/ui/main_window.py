@@ -4,10 +4,11 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import QThread, Signal, Slot
+from PySide6.QtCore import QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -19,13 +20,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from motordoktor.connection.ports import UsbPort, find_usb_ports
 from motordoktor.connection.recording import Recording
-from motordoktor.diagnostics.codes import CodesByUnit
+from motordoktor.diagnostics.codes import Codes
 from motordoktor.diagnostics.results import Disconnected, Failure
+from motordoktor.diagnostics.vehicle import VehicleInfo
 from motordoktor.i18n.translator import Translator
+from motordoktor.platform.usb import missing_port
 from motordoktor.services.settings import Settings
 from motordoktor.services.versions import Installation
-from motordoktor.ui.codes_page import FAILURE_TEXTS, CodesPage
+from motordoktor.ui.car_page import CarPage
+from motordoktor.ui.codes_page import CodesPage
+from motordoktor.ui.failures import failure_key
 from motordoktor.ui.logs_page import LogsPage, describe_connection, describe_time
 from motordoktor.ui.settings_page import SettingsPage
 from motordoktor.ui.theme import apply_theme, named
@@ -41,13 +47,15 @@ class State(Enum):
 
 
 class Source(Enum):
+    USB = auto()
     EMULATOR = auto()
     DEMO = auto()
     REPLAY = auto()
 
 
 # Shown together with the codes, when they are not from a connected car
-MARKS = {Source.EMULATOR: None, Source.DEMO: "codes.demo", Source.REPLAY: "codes.replay"}
+MARKS = {Source.DEMO: "codes.demo", Source.REPLAY: "codes.replay"}
+LOOK_FOR_ADAPTERS = 2000  # milliseconds between each time
 # The symbol, so that colour or text alone is never the only signal
 SYMBOLS = {
     State.DISCONNECTED: "○",
@@ -65,6 +73,7 @@ ACTIONS = {
 
 class MainWindow(QMainWindow):
     _connect_requested = Signal(str, int)
+    _usb_requested = Signal(object, int)
     _demo_requested = Signal()
     _replay_requested = Signal(str, bool)
     _read_requested = Signal()
@@ -84,6 +93,11 @@ class MainWindow(QMainWindow):
         self._problem: tuple[str, str] | None = None  # text key and address
 
         self.status = QLabel()
+        self._has_emulator = installation is None  # only on a developer's computer
+        self._ports: list[UsbPort] = []
+        self._missing: str | None = None
+        self.adapters = QComboBox()
+        self.adapters.setMinimumWidth(260)
         self.connect_button = QPushButton()
         self.connect_button.clicked.connect(self._toggle_connection)
         self.demo_button = QPushButton()
@@ -92,6 +106,7 @@ class MainWindow(QMainWindow):
         bar_layout = QHBoxLayout(bar)
         bar_layout.setContentsMargins(20, 10, 20, 10)
         bar_layout.addWidget(self.status, 1)
+        bar_layout.addWidget(self.adapters)
         bar_layout.addWidget(self.demo_button)
         bar_layout.addWidget(self.connect_button)
 
@@ -100,18 +115,20 @@ class MainWindow(QMainWindow):
 
         self.navigation = named(QListWidget(), "navigation")
         self.navigation.setFixedWidth(210)
-        self.navigation.addItems(["", "", "", ""])
+        self.navigation.addItems([""] * 5)
+        self.car_page = CarPage(self._translate)
         self.codes_page = CodesPage(self._translate)
         self.logs_page = LogsPage(self._translate, data_directory / "logs")
         self.update_page = UpdatePage(self._translate, installation)
-        self.settings_page = SettingsPage(self._translate, self._settings)
+        self.settings_page = SettingsPage(self._translate, self._settings, self._has_emulator)
         self.pages = QStackedWidget()
+        self.pages.addWidget(self.car_page)
         self.pages.addWidget(self.codes_page)
         self.pages.addWidget(self.logs_page)
         self.pages.addWidget(self.update_page)
         self.pages.addWidget(self.settings_page)
         self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
-        self.navigation.setCurrentRow(0)
+        self.navigation.setCurrentRow(self.pages.indexOf(self.codes_page))
 
         content = QVBoxLayout()
         content.setSpacing(0)
@@ -134,6 +151,7 @@ class MainWindow(QMainWindow):
         self._worker = Worker(data_directory / "logs")
         self._worker.moveToThread(self._thread)
         self._connect_requested.connect(self._worker.connect_to)
+        self._usb_requested.connect(self._worker.connect_to_usb)
         self._demo_requested.connect(self._worker.connect_to_demo)
         self._replay_requested.connect(self._worker.replay)
         self._read_requested.connect(self._worker.read_codes)
@@ -152,9 +170,14 @@ class MainWindow(QMainWindow):
         self.update_page.busy_changed.connect(self._on_update_busy)
         self.update_page.restart_requested.connect(self._restart)
         self._apply_appearance()
+        self._look_for_adapters()
+        self._timer = QTimer(self, interval=LOOK_FOR_ADAPTERS)
+        self._timer.timeout.connect(self._look_for_adapters)
+        self._timer.start()
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
+        self._timer.stop()
         self.hide()  # stopping an update may take a few seconds
         self.update_page.stop()
         self.logs_page.stop()
@@ -173,9 +196,42 @@ class MainWindow(QMainWindow):
         self._show_whether_logs_can_be_replayed()
         self._show_state()
 
+    def _look_for_adapters(self) -> None:
+        """An adapter may be plugged in at any time. This only reads the system's list."""
+        if self.state is not State.DISCONNECTED:
+            return
+        ports = find_usb_ports(self._settings.last_adapter)
+        missing = None if ports else missing_port()
+        if (ports, missing) != (self._ports, self._missing) or not self.adapters.count():
+            self._ports, self._missing = ports, missing
+            self._fill_adapters()
+
+    def _fill_adapters(self) -> None:
+        selected = self.adapters.currentData()
+        self.adapters.clear()
+        for port in self._ports:
+            self.adapters.addItem(f"{port.name} ({port.device.rpartition('/')[2]})", port)
+        if self._has_emulator:
+            self.adapters.addItem(self._translate("adapter.emulator"), "emulator")
+        if not self.adapters.count():
+            self.adapters.addItem(self._translate("adapter.none"), None)
+        kept = [i for i in range(self.adapters.count()) if self.adapters.itemData(i) == selected]
+        # A new adapter is chosen over the emulator, but not over another adapter
+        if kept and isinstance(selected, UsbPort):
+            self.adapters.setCurrentIndex(kept[0])
+        self._show_state()
+
     def _toggle_connection(self) -> None:
         self._problem = None
-        if self.state is State.DISCONNECTED:
+        chosen = self.adapters.currentData()
+        if self.state is State.DISCONNECTED and isinstance(chosen, UsbPort):
+            self._source = Source.USB
+            self._address = chosen.name
+            self._adapter = chosen
+            self._set_state(State.CONNECTING)
+            is_same = chosen.kind == self._settings.last_adapter
+            self._usb_requested.emit(chosen, self._settings.last_speed if is_same else 0)
+        elif self.state is State.DISCONNECTED:
             host, port = self._settings.emulator_host, self._settings.emulator_port
             self._address = f"{host}:{port}"
             self._source = Source.EMULATOR
@@ -210,13 +266,18 @@ class MainWindow(QMainWindow):
             self._set_state(State.DISCONNECTED)
 
     def _read_codes(self) -> None:
-        self.codes_page.show_reading(MARKS[self._source])
+        self.codes_page.show_reading(MARKS.get(self._source))
         self._read_requested.emit()
 
-    @Slot()
-    def _on_connected(self) -> None:
+    @Slot(object)
+    def _on_connected(self, info: VehicleInfo) -> None:
         if self.state is State.CONNECTING:  # and not cancelled in the meantime
             self._set_state(State.CONNECTED)
+            self.car_page.show_car(info, MARKS.get(self._source))
+            if self._source is Source.USB:
+                self._settings.last_adapter = self._adapter.kind
+                self._settings.last_speed = info.adapter.speed or 0
+                self._save_settings()
             if self._source is Source.REPLAY:
                 self.navigation.setCurrentRow(self.pages.indexOf(self.codes_page))
 
@@ -229,14 +290,17 @@ class MainWindow(QMainWindow):
         elif isinstance(failure, Disconnected) and self._source is Source.REPLAY:
             key = "failure.replay_disconnected"
         elif isinstance(failure, Disconnected):
-            key = "failure.cannot_connect"
+            is_usb = self._source is Source.USB
+            key = "failure.adapter" if is_usb else "failure.cannot_connect"
+            if failure.reason:
+                key = failure_key(failure)
         else:
-            key = FAILURE_TEXTS[type(failure)]
+            key = failure_key(failure)
         self._problem = (key, self._address)
         self._set_state(State.DISCONNECTED)
 
     @Slot(object)
-    def _on_codes_read(self, result: CodesByUnit | Failure | None) -> None:
+    def _on_codes_read(self, result: Codes | None) -> None:
         self.codes_page.show_result(result)
         self.codes_page.set_ready(self.state is State.CONNECTED)
 
@@ -249,6 +313,8 @@ class MainWindow(QMainWindow):
     def _set_state(self, state: State) -> None:
         self.state = state
         self.codes_page.set_ready(state is State.CONNECTED)
+        if state is not State.CONNECTED:
+            self.car_page.show_car(None)
         self.update_page.set_disconnected(state is State.DISCONNECTED)
         self._show_whether_logs_can_be_replayed()
         if self.logs_page.isVisible():
@@ -263,6 +329,8 @@ class MainWindow(QMainWindow):
         values: dict[str, object] = {"address": self._address}
         if self._source is Source.DEMO and self.state is State.CONNECTED:
             key = "status.demo"
+        elif self._source is Source.USB and self.state is State.CONNECTED:
+            key = "status.usb"
         elif self._source is Source.REPLAY and self.state is not State.DISCONNECTED:
             key = "status.replay"
             if self._recording:
@@ -274,8 +342,12 @@ class MainWindow(QMainWindow):
         self.status.setText(f"{SYMBOLS[self.state]}  {text}")
         self.connect_button.setText(self._translate(ACTIONS[self.state]))
         self.connect_button.setEnabled(
-            self.state is not State.DISCONNECTING and not self._is_updating
+            self.state is not State.DISCONNECTING
+            and not self._is_updating
+            and (self.state is not State.DISCONNECTED or self.adapters.currentData() is not None)
         )
+        self.adapters.setVisible(self.state is State.DISCONNECTED)
+        self.adapters.setDisabled(self._is_updating or self.adapters.currentData() is None)
         self.demo_button.setText(self._translate("action.demo"))
         self.demo_button.setDisabled(self._is_updating)
         self.demo_button.setVisible(self.state is State.DISCONNECTED)
@@ -283,11 +355,20 @@ class MainWindow(QMainWindow):
             key, address = self._problem
             mark = "REPLAY: " if self._source is Source.REPLAY else ""
             self.problem.setText(f"⚠  {mark}{self._translate(key, address=address)}")
-        self.problem.setVisible(self._problem is not None)
+        elif self._missing and self.state is State.DISCONNECTED:
+            self.problem.setText("⚠  " + self._translate(f"failure.port.{self._missing}"))
+        self.problem.setVisible(
+            self._problem is not None
+            or (self._missing is not None and self.state is State.DISCONNECTED)
+        )
 
     def _apply_settings(self) -> None:
         self._translate.set_language(self._settings.language)
         self._apply_appearance()
+        self._fill_adapters()
+        self._save_settings()
+
+    def _save_settings(self) -> None:
         try:
             self._settings.save(self._settings_path)
         except OSError:
@@ -300,8 +381,9 @@ class MainWindow(QMainWindow):
         assert isinstance(application, QApplication)
         apply_theme(application, self._settings.theme)
         self.setWindowTitle(self._translate("app.name"))
-        for row, key in enumerate(("nav.codes", "nav.logs", "nav.update", "nav.settings")):
-            self.navigation.item(row).setText(self._translate(key))
+        for row, page in enumerate(("car", "codes", "logs", "update", "settings")):
+            self.navigation.item(row).setText(self._translate(f"nav.{page}"))
+        self.car_page.retranslate()
         self.codes_page.retranslate()
         self.logs_page.retranslate()
         self.update_page.retranslate()

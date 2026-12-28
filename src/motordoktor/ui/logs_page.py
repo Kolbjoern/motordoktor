@@ -51,6 +51,8 @@ def describe_connection(recording: Recording, translate: Translator) -> str:
         text = "DEMO"
     elif kind == "tcp":
         text = f"{translate('logs.emulator')} {address}".strip()
+    elif kind == "serial":
+        text = address or translate("logs.usb")
     else:
         text = kind
     return f"REPLAY ({text})" if recording.connection.startswith(REPLAY) else text

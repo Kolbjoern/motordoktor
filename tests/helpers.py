@@ -7,12 +7,26 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from motordoktor.diagnostics.codes import CodesByUnit
+from motordoktor.diagnostics.results import Failure
+from motordoktor.services.session import Session
+
 SETUP_REPLIES = {
     "ATZ": "\r\rELM327 v1.5\r\r>",
     "ATE0": "ATE0\rOK\r\r>",
-    "0100": "SEARCHING...\r7E8064100BE3FA813\r\r>",
+    "0100": "SEARCHING...\r7E8064100BE3FA81300\r\r>",
     "ATDPN": "A6\r\r>",
+    "ATI": "ELM327 v1.5\r\r>",
+    "ATRV": "12.4V\r\r>",
+    "STDI": "?\r\r>",
+    "0120": "7E80641200000000000\r\r>",
+    "0900": "7E80649000000000000\r\r>",  # no VIN
+    "07": "7E8024700\r\r>",
+    "0A": "7E8024A00\r\r>",
 }
+CONNECTING = [
+    "ATZ", "ATE0", "ATL0", "ATS0", "ATM0", "ATH1", "ATSP0", "STDI", "ATRV", "0100", "ATDPN",
+]  # fmt: skip
 SILENCE = ""  # receive the command and never answer
 HANG_UP = None  # close the connection instead of answering
 
@@ -60,6 +74,10 @@ class FakeAdapter:
             self._server.shutdown(socket.SHUT_RDWR)
         self._server.close()
         self._thread.join(5)
+
+
+def read_stored(session: Session) -> CodesByUnit | Failure:
+    return session.read_codes()["stored"]
 
 
 def read_log(directory: Path) -> list[dict[str, Any]]:

@@ -14,18 +14,19 @@ from motordoktor.services.anonymise import NotAnonymousError
 from motordoktor.services.session import Session
 from motordoktor.ui import logs_page
 from motordoktor.ui.main_window import MainWindow, State
+from tests.helpers import read_stored
 
 
 @pytest.fixture
 def window(qtbot: QtBot, tmp_path: Path) -> Iterator[MainWindow]:
     session = Session(tmp_path / "logs")
     session.connect_demo()
-    session.read_stored_codes()
+    read_stored(session)
     session.close()
     main_window = MainWindow(tmp_path)
     qtbot.addWidget(main_window)
     main_window.show()
-    main_window.navigation.setCurrentRow(1)
+    main_window.navigation.setCurrentRow(2)
     qtbot.waitUntil(lambda: main_window.logs_page.table.rowCount() == 1)
     yield main_window
     main_window.close()
@@ -61,7 +62,7 @@ def test_replay_is_always_marked(qtbot: QtBot, window: MainWindow) -> None:
     assert "REPLAY" in window.status.text() and "DEMO" in window.status.text()
     assert window.pages.currentWidget() is window.codes_page
     text = read(qtbot, window)
-    assert "REPLAY" in text and "4 feilkoder" in text
+    assert "REPLAY" in text and "Lagret: 4 feilkoder" in text
     assert "REPLAY" in (again := read(qtbot, window)) and "Ingen innspilt svar" in again
     assert "Ingen feilkoder" not in again
     assert window.state is State.CONNECTED
@@ -77,7 +78,7 @@ def test_list_is_updated_and_shows_replays(qtbot: QtBot, window: MainWindow) -> 
     page = window.logs_page
     page.replay_button.click()
     qtbot.waitUntil(lambda: window.state is State.CONNECTED)
-    window.navigation.setCurrentRow(1)
+    window.navigation.setCurrentRow(2)
     qtbot.waitUntil(lambda: page.table.rowCount() == 2)
     texts = [item.text() for row in (0, 1) if (item := page.table.item(row, 1))]
     assert sorted(texts) == ["DEMO", "REPLAY (DEMO)"]
@@ -109,7 +110,7 @@ def test_report_can_be_saved_and_replayed(
 
     page.file_button.click()
     qtbot.waitUntil(lambda: window.state is State.CONNECTED)
-    assert "4 feilkoder" in read(qtbot, window)
+    assert "Lagret: 4 feilkoder" in read(qtbot, window)
 
 
 def test_nothing_happens_without_a_file(

@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 
 from motordoktor.adapter import elm327
-from motordoktor.diagnostics.results import Disconnected, Garbled, NoAnswer, Value
+from motordoktor.diagnostics.results import CanError, Disconnected, Garbled, NoAnswer, Value
+from motordoktor.diagnostics.vehicle import VehicleInfo
 from motordoktor.services.session import Session
-from tests.helpers import HANG_UP, SILENCE, FakeAdapter, read_log, sent
+from tests.helpers import HANG_UP, SILENCE, FakeAdapter, read_log, read_stored, sent
 
 type Start = Callable[[dict[str, str | None]], tuple[FakeAdapter, Session]]
 
@@ -40,8 +41,8 @@ def start(tmp_path: Path) -> Iterator[Start]:
 )
 def test_readable_replies(start: Start, reply: str, expected: object) -> None:
     server, session = start({"03": reply})
-    assert session.connect("127.0.0.1", server.port) is None
-    assert session.read_stored_codes() == expected
+    assert isinstance(session.connect("127.0.0.1", server.port), VehicleInfo)
+    assert read_stored(session) == expected
 
 
 @pytest.mark.parametrize(
@@ -50,7 +51,7 @@ def test_readable_replies(start: Start, reply: str, expected: object) -> None:
         ("NO DATA\r\r>", NoAnswer),
         ("UNABLE TO CONNECT\r\r>", NoAnswer),
         ("\r>", NoAnswer),
-        ("CAN ERROR\r\r>", Garbled),
+        ("CAN ERROR\r\r>", CanError),
         ("BUS INIT: ...ERROR\r\r>", Garbled),
         ("BUFFER FULL\r\r>", Garbled),
         ("STOPPED\r\r>", Garbled),
@@ -60,8 +61,8 @@ def test_readable_replies(start: Start, reply: str, expected: object) -> None:
 )
 def test_error_messages_keep_the_connection(start: Start, reply: str, kind: type) -> None:
     server, session = start({"03": reply})
-    assert session.connect("127.0.0.1", server.port) is None
-    assert isinstance(session.read_stored_codes(), kind)
+    assert isinstance(session.connect("127.0.0.1", server.port), VehicleInfo)
+    assert isinstance(read_stored(session), kind)
     assert session.is_connected
 
 
@@ -71,10 +72,10 @@ def test_lost_connection_while_reading(
 ) -> None:
     monkeypatch.setattr(elm327, "REQUEST_TIMEOUT", 0.3)
     server, session = start({"03": reply})
-    assert session.connect("127.0.0.1", server.port) is None
-    assert isinstance(session.read_stored_codes(), Disconnected)
+    assert isinstance(session.connect("127.0.0.1", server.port), VehicleInfo)
+    assert isinstance(read_stored(session), Disconnected)
     assert not session.is_connected
-    assert isinstance(session.read_stored_codes(), Disconnected)
+    assert isinstance(read_stored(session), Disconnected)
     assert server.received.count("03") == 1  # not repeated
     assert any(r.get("event") == "disconnected" for r in read_log(tmp_path))
 
@@ -86,7 +87,7 @@ def test_lost_connection_while_reading(
         ({"ATZ": "\r>"}, Disconnected),
         ({"ATH1": "?\r\r>"}, Disconnected),
         ({"0100": "SEARCHING...\rUNABLE TO CONNECT\r\r>"}, NoAnswer),
-        ({"0100": "SEARCHING...\rCAN ERROR\r\r>"}, Garbled),
+        ({"0100": "SEARCHING...\rCAN ERROR\r\r>"}, CanError),
         ({"0100": "7E8024300\r\r>"}, Garbled),
         ({"ATDPN": "AA\r\r>"}, Garbled),  # J1939, for trucks
         ({"ATDPN": "\r>"}, Garbled),
@@ -106,26 +107,26 @@ def test_nothing_is_listening(tmp_path: Path) -> None:
 
 def test_can_connect_again_after_cancelling_a_request(start: Start) -> None:
     server, session = start({"03": SILENCE})
-    assert session.connect("127.0.0.1", server.port) is None
+    assert isinstance(session.connect("127.0.0.1", server.port), VehicleInfo)
     threading.Timer(0.2, session.cancel).start()
     before = time.monotonic()
-    assert isinstance(session.read_stored_codes(), Disconnected)
+    assert isinstance(read_stored(session), Disconnected)
     assert time.monotonic() - before < 1.5
     session.disconnect()
     server.replies["03"] = "7E8024300\r\r>"
-    assert session.connect("127.0.0.1", server.port) is None
-    assert session.read_stored_codes() == {"7E8": Value(())}
+    assert isinstance(session.connect("127.0.0.1", server.port), VehicleInfo)
+    assert read_stored(session) == {"7E8": Value(())}
 
 
 def test_nothing_is_sent_when_logging_fails(start: Start, monkeypatch: pytest.MonkeyPatch) -> None:
     server, session = start({})
-    assert session.connect("127.0.0.1", server.port) is None
+    assert isinstance(session.connect("127.0.0.1", server.port), VehicleInfo)
 
     def full(*_: object) -> None:
         raise OSError("No space left on device")
 
     monkeypatch.setattr("motordoktor.connection.log.CommunicationLog._write", full)
-    assert isinstance(session.read_stored_codes(), Disconnected)
+    assert isinstance(read_stored(session), Disconnected)
     assert "03" not in server.received
 
 
@@ -133,9 +134,9 @@ def test_everything_sent_and_received_is_logged(start: Start, tmp_path: Path) ->
     reply = "7E80443010133\r\r>"
     server, session = start({"03": reply})
     session.connect("127.0.0.1", server.port)
-    session.read_stored_codes()
+    read_stored(session)
     session.close()
     records = read_log(tmp_path)
     assert sent(records) == server.received
     received = "".join(r["text"] for r in records if r.get("dir") == "rx")
-    assert received.endswith(reply)
+    assert reply in received

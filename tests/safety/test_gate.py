@@ -5,14 +5,16 @@ import pytest
 
 from motordoktor.adapter.elm327 import SETUP, Elm327
 from motordoktor.connection.log import CommunicationLog
-from motordoktor.connection.tcp import TcpConnection
+from motordoktor.connection.port import TcpConnection
 from motordoktor.safety.gate import ADAPTER_COMMANDS, ApprovedCommand, BlockedCommandError
 from tests.helpers import FakeAdapter, read_log, sent
 
 SOURCE = Path(__file__).parents[2] / "src" / "motordoktor"
 
 
-@pytest.mark.parametrize("text", ["03", "07", "0A", "0100", "010C", "020200", "0902"])
+@pytest.mark.parametrize(
+    "text", ["03", "07", "0A", "0100", "010C", "020200", "0902", "ATI", "ATRV", "STDI"]
+)
 def test_reading_is_approved(text: str) -> None:
     assert ApprovedCommand(text).text == text
 
@@ -26,7 +28,7 @@ def test_reading_is_approved(text: str) -> None:
         "2F", "31", "34", "3E00", "2101", "85",
         "01", "0100 ", "010", "01000C", "0a", "09", "031",
         "ATPP00SV01", "ATSP00", "ATSP6", "ATSH7E0", "ATM1", "ATBRD23", "AT@3X", "ATMA", "atz",
-        "AT Z", "STI", "\uff10\uff13",
+        "AT Z", "STI", "STSN", "STSBR9600", "ATBRD23\r", "\uff10\uff13",
     ],
 )  # fmt: skip
 def test_everything_else_is_blocked(text: str) -> None:

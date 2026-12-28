@@ -15,6 +15,8 @@ class Settings:
     theme: str = "dark"
     emulator_host: str = "127.0.0.1"
     emulator_port: int = 35000
+    last_adapter: str = ""  # the kind and speed that worked last, see UsbPort
+    last_speed: int = 0
 
     @classmethod
     def load(cls, path: Path) -> "Settings":

@@ -1,7 +1,8 @@
 # Motordoktor
 
 A desktop program for reading car diagnostics through OBD-II. Under development: it can read
-stored fault codes from an emulated car, but not from a real one yet. A demo mode with a
+fault codes from an emulated car. Reading through a USB adapter is made, but not tested with a real
+adapter or car yet. A demo mode with a
 made-up car is built in, and it can update itself. Earlier connections can be replayed, and saved
 as problem reports.
 

@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 
 from motordoktor.diagnostics.results import Disconnected, Value
+from motordoktor.diagnostics.vehicle import VehicleInfo
+from motordoktor.services.reports import list_logs, make_report
 from motordoktor.services.session import Session
-from tests.helpers import read_log, sent
+from tests.helpers import CONNECTING, read_log, read_stored, sent
 
 type Start = Callable[..., tuple[int, subprocess.Popen[str]]]
 
@@ -57,22 +59,37 @@ def test_codes_match(
 ) -> None:
     port, _ = emulator(*sent_codes)
     session = Session(tmp_path)
-    assert session.connect("127.0.0.1", port) is None
-    assert session.read_stored_codes() == {"7E8": Value(expected)}
-    assert session.read_stored_codes() == {"7E8": Value(expected)}
+    assert isinstance(session.connect("127.0.0.1", port), VehicleInfo)
+    assert read_stored(session) == {"7E8": Value(expected)}
+    assert read_stored(session) == {"7E8": Value(expected)}
     session.close()
-    assert sent(read_log(tmp_path)) == [
-        "ATZ", "ATE0", "ATL0", "ATS0", "ATM0", "ATH1", "ATSP0", "0100", "ATDPN", "03", "03",
-    ]  # fmt: skip
+    asked = sent(read_log(tmp_path))
+    assert asked[: len(CONNECTING)] == CONNECTING
+    assert asked[-6:] == ["03", "07", "0A"] * 2
+
+
+def test_the_car_describes_itself(emulator: Start, tmp_path: Path) -> None:
+    port, _ = emulator()
+    session = Session(tmp_path)
+    info = session.connect("127.0.0.1", port)
+    session.close()
+    assert isinstance(info, VehicleInfo)
+    assert info.protocol == "6"
+    assert info.adapter.voltage.endswith("V")
+    assert info.supported.has(0x0C) and info.supported.has(0x5B)  # also from later blocks
+    assert info.supported.has(0x7A) is False
+    assert isinstance(info.vin, dict) and isinstance(info.vin["7E8"], Value)
+    (log,) = list_logs(tmp_path)
+    assert info.vin["7E8"].value not in make_report(log.path, anonymous=True)
 
 
 def test_emulator_stops_during_a_reading(emulator: Start, tmp_path: Path) -> None:
     port, process = emulator("--delay", "8", "0133")
     session = Session(tmp_path)
-    assert session.connect("127.0.0.1", port) is None
+    assert isinstance(session.connect("127.0.0.1", port), VehicleInfo)
     timer = threading.Timer(0.5, process.kill)
     timer.start()
-    assert isinstance(session.read_stored_codes(), Disconnected)
+    assert isinstance(read_stored(session), Disconnected)
     timer.join()
     assert not session.is_connected
     assert sent(read_log(tmp_path))[-1] == "03"

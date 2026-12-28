@@ -1,4 +1,4 @@
-"""Reads fault codes (OBD-II service 03)."""
+"""Reads fault codes (OBD-II services 03, 07 and 0A)."""
 
 from motordoktor.adapter.elm327 import Elm327, Reply
 from motordoktor.diagnostics.results import (
@@ -10,7 +10,8 @@ from motordoktor.diagnostics.results import (
     Value,
 )
 
-STORED_CODES = "03"
+# Permanent codes can only be removed by the car itself, after it has tested the repair
+SERVICES = {"stored": "03", "pending": "07", "permanent": "0A"}
 SYSTEMS = "PCBU"  # powertrain, chassis, body, network
 
 NEGATIVE_ANSWER = 0x7F
@@ -18,6 +19,7 @@ NOT_SUPPORTED_REASONS = (0x10, 0x11, 0x12)
 RESPONSE_PENDING = 0x78
 
 type CodesByUnit = dict[str, Result[tuple[str, ...]]]
+type Codes = dict[str, CodesByUnit | Failure]  # for each of the kinds above
 
 
 def format_code(first: int, second: int) -> str:
@@ -25,13 +27,14 @@ def format_code(first: int, second: int) -> str:
     return f"{SYSTEMS[first >> 6]}{first >> 4 & 0b11}{first & 0x0F:X}{second:02X}"
 
 
-def read_stored_codes(adapter: Elm327) -> CodesByUnit | Failure:
-    """Return the stored codes for each control unit that answered.
+def read_codes(adapter: Elm327, kind: str) -> CodesByUnit | Failure:
+    """Return the codes for each control unit that answered.
 
     The result for a unit is only an empty list when the unit itself says that it has no codes.
     """
-    reply = adapter.request(STORED_CODES)
-    return decode_codes(reply, int(STORED_CODES, 16)) if isinstance(reply, Reply) else reply
+    service = SERVICES[kind]
+    reply = adapter.request(service)
+    return decode_codes(reply, int(service, 16)) if isinstance(reply, Reply) else reply
 
 
 def decode_codes(reply: Reply, service: int) -> CodesByUnit:
