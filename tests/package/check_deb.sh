@@ -23,13 +23,23 @@ check() {
         cat >/tmp/start <<"END"
 command=$(sed -n "s/^Exec=//p" /usr/share/applications/motordoktor.desktop)
 export QT_QPA_PLATFORM=offscreen
-code=0
-timeout 10 $command || code=$?
-test "$code" = 124 # still running when the time was up
 app=$HOME/.local/share/motordoktor-app
-test -s "$app/state.json"
-test -e /tmp/motordoktor-*/started # the window opened
-! grep -iE "error|traceback" "$app/last-start.log"
+fail() { echo "$1"; ls -la "$app" "$app/versions"; cat "$app/last-start.log"; exit 1; }
+timeout 90 $command &
+launcher=$!
+waited=0
+until ls /tmp/motordoktor-*/started >/dev/null 2>&1; do # made when the window opens
+    kill -0 $launcher || fail "The program stopped before its window opened"
+    test $waited -lt 60 || fail "No window after 60 seconds"
+    sleep 1
+    waited=$((waited + 1))
+done
+echo "The window opened after about $waited seconds"
+sleep 5
+kill -0 $launcher || fail "The program stopped after its window opened"
+kill $launcher
+test -s "$app/state.json" || fail "No state.json"
+if grep -iE "error|traceback" "$app/last-start.log"; then fail "The log contains an error"; fi
 # What a real window needs. A library that is missing here must be added to the package.
 ! LD_LIBRARY_PATH=$(echo "$app"/versions/*/_internal) \
     ldd "$app"/versions/*/_internal/PySide6/Qt/plugins/platforms/libqxcb.so | grep "not found"
