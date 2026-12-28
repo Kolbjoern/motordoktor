@@ -9,9 +9,11 @@ from motordoktor.adapter.elm327 import CancelledError, Elm327
 from motordoktor.connection.base import Connection, ConnectionLostError
 from motordoktor.connection.demo import DemoConnection
 from motordoktor.connection.log import CommunicationLog
+from motordoktor.connection.recording import REPLAY, Recording
+from motordoktor.connection.replay import NoRecordedAnswerError, ReplayConnection
 from motordoktor.connection.tcp import TcpConnection
 from motordoktor.diagnostics.codes import CodesByUnit, read_stored_codes
-from motordoktor.diagnostics.results import Disconnected, Failure
+from motordoktor.diagnostics.results import Disconnected, Failure, NotRecorded
 
 
 class Session:
@@ -43,6 +45,13 @@ class Session:
         """Connect to the made-up car. The log is marked as a demo."""
         return self._connect("demo", DemoConnection)
 
+    def connect_replay(self, recording: Recording, original_speed: bool = False) -> Failure | None:
+        """Connect to what a car answered earlier. The log is marked as a replay."""
+        return self._connect(
+            REPLAY + recording.connection.removeprefix(REPLAY),
+            lambda log: ReplayConnection(recording, original_speed, log),
+        )
+
     def _connect(
         self, description: str, open_connection: Callable[[CommunicationLog], Connection]
     ) -> Failure | None:
@@ -53,6 +62,8 @@ class Session:
             adapter = Elm327(self._connection, self._cancelled.is_set)
             adapter.set_up()
             failure = adapter.find_car()
+        except NoRecordedAnswerError as error:
+            failure = NotRecorded(str(error))
         except (ConnectionLostError, CancelledError, OSError) as error:
             return self._disconnected(error)
         if failure:
@@ -68,6 +79,8 @@ class Session:
         self._event("user action", "read stored codes")
         try:
             result = read_stored_codes(self._adapter)
+        except NoRecordedAnswerError as error:
+            result = NotRecorded(str(error))
         except (ConnectionLostError, CancelledError, OSError) as error:
             return self._disconnected(error)
         self._event("result", str(result))

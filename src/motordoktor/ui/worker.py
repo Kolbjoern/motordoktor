@@ -1,10 +1,12 @@
 """The background worker. It owns the connection, so the window never has to wait."""
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from motordoktor.connection.recording import RecordingError, read_recording
 from motordoktor.diagnostics.results import Failure
 from motordoktor.services.session import Session
 
@@ -14,6 +16,8 @@ class Worker(QObject):
 
     connected = Signal()
     connecting_failed = Signal(object)  # Failure, or None for an unexpected error
+    recording_opened = Signal(object)  # Recording, before the replay starts
+    recording_failed = Signal()  # the file cannot be read, so there is nothing to connect to
     codes_read = Signal(object)  # CodesByUnit or Failure, or None for an unexpected error
     disconnected = Signal()
 
@@ -32,6 +36,17 @@ class Worker(QObject):
     @Slot()
     def connect_to_demo(self) -> None:
         self._connect(self._session.connect_demo)
+
+    @Slot(str, bool)
+    def replay(self, path: str, original_speed: bool) -> None:
+        try:
+            recording = read_recording(Path(path))
+        except (OSError, RecordingError) as error:
+            print(f"Replay: {error!r}", file=sys.stderr)
+            self.recording_failed.emit()
+            return
+        self.recording_opened.emit(recording)
+        self._connect(lambda: self._session.connect_replay(recording, original_speed))
 
     def _connect(self, connect: Callable[[], Failure | None]) -> None:
         try:

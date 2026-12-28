@@ -20,6 +20,7 @@ from motordoktor.diagnostics.results import (
     Failure,
     Garbled,
     NoAnswer,
+    NotRecorded,
     NotSupported,
     Value,
 )
@@ -31,6 +32,7 @@ FAILURE_TEXTS: dict[type, str] = {
     NoAnswer: "failure.no_answer",
     Garbled: "failure.garbled",
     Disconnected: "failure.disconnected",
+    NotRecorded: "failure.not_recorded",
 }
 
 
@@ -43,7 +45,7 @@ class CodesPage(QWidget):
         self._status_key = "codes.not_connected"
         self._result: CodesByUnit | Failure | None = None
         self._time = ""
-        self._is_demo = False
+        self._mark: str | None = None  # text key, when the codes are not from a connected car
 
         self._title = named(QLabel(), "title")
         self.button = named(QPushButton(), "primary")
@@ -76,8 +78,8 @@ class CodesPage(QWidget):
             self._status_key = "codes.ready" if ready else "codes.not_connected"
         self._show()
 
-    def show_reading(self, is_demo: bool) -> None:
-        self._is_demo = is_demo
+    def show_reading(self, mark: str | None) -> None:
+        self._mark = mark
         self.button.setEnabled(False)
         self._result = None
         self._status_key = "codes.reading"
@@ -106,8 +108,9 @@ class CodesPage(QWidget):
             text = self._translate(FAILURE_TEXTS[type(self._result)])
         else:
             text, rows = self._describe(self._result)
-            if self._is_demo:  # the result stays after disconnecting, so it needs its own mark
-                text = self._translate("codes.demo") + "\n" + text
+        if self._result is not None and self._mark:
+            # The result stays after disconnecting, so it needs its own mark
+            text = self._translate(self._mark) + "\n" + text
         self.status.setText(text)
         self.table.setRowCount(len(rows))
         for row, values in enumerate(rows):

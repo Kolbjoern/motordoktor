@@ -2,7 +2,8 @@
 
 A desktop program for reading car diagnostics through OBD-II. Under development: it can read
 stored fault codes from an emulated car, but not from a real one yet. A demo mode with a
-made-up car is built in, and it can update itself.
+made-up car is built in, and it can update itself. Earlier connections can be replayed, and saved
+as problem reports.
 
 ## Development
 
@@ -26,7 +27,9 @@ another. Without codes, the car has none.
 .venv/bin/motordoktor
 ```
 
-Settings and communication logs are stored in `~/.local/share/motordoktor/`.
+Settings and communication logs are stored in `~/.local/share/motordoktor/`. A log, or a problem
+report from another computer, can be replayed from the page with logs. A complete report contains
+the VIN if the car gave it, so keep these files outside the repository.
 
 Build the program package, and start it the way an installed program starts:
 

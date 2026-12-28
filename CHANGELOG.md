@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- A list of all communication logs.
+- Replay a log or a report, as if the car was connected. Always marked REPLAY.
+- Problem reports in one file, for example on a USB drive: complete, for your own computer, or
+  anonymised, with the VIN replaced or removed in every form.
+
 ## 0.3.6 (2026-12-28)
 
 - Tests that updating still works after a version that failed. Nothing else is new.

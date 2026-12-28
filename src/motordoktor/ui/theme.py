@@ -34,6 +34,7 @@ def named[W: QWidget](widget: W, name: str) -> W:
 def apply_theme(application: QApplication, name: str) -> None:
     c = THEMES[name]
     arrow = (ICONS / f"arrow-{name}.svg").as_posix()
+    check = (ICONS / f"check-{name}.svg").as_posix()
     application.setStyleSheet(f"""
         * {{ font-size: 13pt; color: {c.text}; }}
         QWidget {{ background: {c.background}; }}
@@ -55,6 +56,16 @@ def apply_theme(application: QApplication, name: str) -> None:
         QPushButton:disabled, QPushButton#primary:disabled {{
             background: transparent; color: {c.muted}; border: 1px dashed {c.border};
         }}
+
+        QCheckBox {{ spacing: 10px; padding: 8px; background: transparent; }}
+        QCheckBox::indicator {{
+            width: 18px; height: 18px; border: 2px solid {c.muted}; border-radius: 4px;
+            background: {c.surface};
+        }}
+        QCheckBox::indicator:checked {{
+            background: {c.accent}; border-color: {c.accent}; image: url("{check}");
+        }}
+        QCheckBox::indicator:focus {{ border-color: {c.text}; }}
 
         QListWidget#navigation {{
             background: {c.surface}; border: none; border-right: 1px solid {c.border};

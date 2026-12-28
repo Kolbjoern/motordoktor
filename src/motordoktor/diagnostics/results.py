@@ -32,5 +32,12 @@ class Disconnected:
     detail: str = ""
 
 
-type Failure = NotSupported | NoAnswer | Garbled | Disconnected
+@dataclass(frozen=True, slots=True)
+class NotRecorded:
+    """Only in a replay: the program asked something that is not in the recording."""
+
+    detail: str = ""
+
+
+type Failure = NotSupported | NoAnswer | Garbled | Disconnected | NotRecorded
 type Result[T] = Value[T] | Failure

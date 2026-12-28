@@ -19,12 +19,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from motordoktor.connection.recording import Recording
 from motordoktor.diagnostics.codes import CodesByUnit
 from motordoktor.diagnostics.results import Disconnected, Failure
 from motordoktor.i18n.translator import Translator
 from motordoktor.services.settings import Settings
 from motordoktor.services.versions import Installation
 from motordoktor.ui.codes_page import FAILURE_TEXTS, CodesPage
+from motordoktor.ui.logs_page import LogsPage, describe_connection, describe_time
 from motordoktor.ui.settings_page import SettingsPage
 from motordoktor.ui.theme import apply_theme, named
 from motordoktor.ui.update_page import UpdatePage
@@ -38,6 +40,14 @@ class State(Enum):
     DISCONNECTING = auto()
 
 
+class Source(Enum):
+    EMULATOR = auto()
+    DEMO = auto()
+    REPLAY = auto()
+
+
+# Shown together with the codes, when they are not from a connected car
+MARKS = {Source.EMULATOR: None, Source.DEMO: "codes.demo", Source.REPLAY: "codes.replay"}
 # The symbol, so that colour or text alone is never the only signal
 SYMBOLS = {
     State.DISCONNECTED: "○",
@@ -56,6 +66,7 @@ ACTIONS = {
 class MainWindow(QMainWindow):
     _connect_requested = Signal(str, int)
     _demo_requested = Signal()
+    _replay_requested = Signal(str, bool)
     _read_requested = Signal()
     _disconnect_requested = Signal()
 
@@ -68,7 +79,8 @@ class MainWindow(QMainWindow):
         self._translate = Translator(self._settings.language)
         self.state = State.DISCONNECTED
         self._address = ""
-        self._is_demo = False
+        self._source = Source.EMULATOR
+        self._recording: Recording | None = None  # the one that is replayed
         self._problem: tuple[str, str] | None = None  # text key and address
 
         self.status = QLabel()
@@ -88,12 +100,14 @@ class MainWindow(QMainWindow):
 
         self.navigation = named(QListWidget(), "navigation")
         self.navigation.setFixedWidth(210)
-        self.navigation.addItems(["", "", ""])
+        self.navigation.addItems(["", "", "", ""])
         self.codes_page = CodesPage(self._translate)
+        self.logs_page = LogsPage(self._translate, data_directory / "logs")
         self.update_page = UpdatePage(self._translate, installation)
         self.settings_page = SettingsPage(self._translate, self._settings)
         self.pages = QStackedWidget()
         self.pages.addWidget(self.codes_page)
+        self.pages.addWidget(self.logs_page)
         self.pages.addWidget(self.update_page)
         self.pages.addWidget(self.settings_page)
         self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
@@ -121,15 +135,19 @@ class MainWindow(QMainWindow):
         self._worker.moveToThread(self._thread)
         self._connect_requested.connect(self._worker.connect_to)
         self._demo_requested.connect(self._worker.connect_to_demo)
+        self._replay_requested.connect(self._worker.replay)
         self._read_requested.connect(self._worker.read_codes)
         self._disconnect_requested.connect(self._worker.disconnect_now)
         self._worker.connected.connect(self._on_connected)
         self._worker.connecting_failed.connect(self._on_connecting_failed)
+        self._worker.recording_opened.connect(self._on_recording_opened)
+        self._worker.recording_failed.connect(self._on_recording_failed)
         self._worker.codes_read.connect(self._on_codes_read)
         self._worker.disconnected.connect(self._on_disconnected)
         self._thread.start()
 
         self.codes_page.read_requested.connect(self._read_codes)
+        self.logs_page.replay_requested.connect(self._replay)
         self.settings_page.changed.connect(self._apply_settings)
         self.update_page.busy_changed.connect(self._on_update_busy)
         self.update_page.restart_requested.connect(self._restart)
@@ -139,6 +157,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         self.hide()  # stopping an update may take a few seconds
         self.update_page.stop()
+        self.logs_page.stop()
         self._worker.cancel()
         self._disconnect_requested.emit()
         self._thread.quit()  # after everything already waiting in the thread
@@ -151,6 +170,7 @@ class MainWindow(QMainWindow):
 
     def _on_update_busy(self, busy: bool) -> None:
         self._is_updating = busy
+        self._show_whether_logs_can_be_replayed()
         self._show_state()
 
     def _toggle_connection(self) -> None:
@@ -158,7 +178,7 @@ class MainWindow(QMainWindow):
         if self.state is State.DISCONNECTED:
             host, port = self._settings.emulator_host, self._settings.emulator_port
             self._address = f"{host}:{port}"
-            self._is_demo = False
+            self._source = Source.EMULATOR
             self._set_state(State.CONNECTING)
             self._connect_requested.emit(host, port)
         else:
@@ -168,25 +188,46 @@ class MainWindow(QMainWindow):
 
     def _connect_demo(self) -> None:
         self._problem = None
-        self._is_demo = True
+        self._source = Source.DEMO
         self._set_state(State.CONNECTING)
         self._demo_requested.emit()
 
+    def _replay(self, path: str, original_speed: bool) -> None:
+        self._problem = None
+        self._source = Source.REPLAY
+        self._recording = None
+        self._set_state(State.CONNECTING)
+        self._replay_requested.emit(path, original_speed)
+
+    @Slot(object)
+    def _on_recording_opened(self, recording: Recording) -> None:
+        self._recording = recording
+
+    @Slot()
+    def _on_recording_failed(self) -> None:
+        if self.state is State.CONNECTING:
+            self._problem = ("failure.recording", "")
+            self._set_state(State.DISCONNECTED)
+
     def _read_codes(self) -> None:
-        self.codes_page.show_reading(self._is_demo)
+        self.codes_page.show_reading(MARKS[self._source])
         self._read_requested.emit()
 
     @Slot()
     def _on_connected(self) -> None:
         if self.state is State.CONNECTING:  # and not cancelled in the meantime
             self._set_state(State.CONNECTED)
+            if self._source is Source.REPLAY:
+                self.navigation.setCurrentRow(self.pages.indexOf(self.codes_page))
 
     @Slot(object)
     def _on_connecting_failed(self, failure: Failure | None) -> None:
         if self.state is not State.CONNECTING:
             return
-        if failure is None or self._is_demo:
+        if failure is None or self._source is Source.DEMO:
             key = "failure.unexpected"
+        elif isinstance(failure, Disconnected) and self._source is Source.REPLAY:
+            key = "failure.replay_disconnected"
         elif isinstance(failure, Disconnected):
             key = "failure.cannot_connect"
         else:
@@ -209,13 +250,27 @@ class MainWindow(QMainWindow):
         self.state = state
         self.codes_page.set_ready(state is State.CONNECTED)
         self.update_page.set_disconnected(state is State.DISCONNECTED)
+        self._show_whether_logs_can_be_replayed()
+        if self.logs_page.isVisible():
+            self.logs_page.refresh()
         self._show_state()
+
+    def _show_whether_logs_can_be_replayed(self) -> None:
+        self.logs_page.set_can_replay(self.state is State.DISCONNECTED and not self._is_updating)
 
     def _show_state(self) -> None:
         key = f"status.{self.state.name.lower()}"
-        if self.state is State.CONNECTED and self._is_demo:
+        values: dict[str, object] = {"address": self._address}
+        if self._source is Source.DEMO and self.state is State.CONNECTED:
             key = "status.demo"
-        text = self._translate(key, address=self._address)
+        elif self._source is Source.REPLAY and self.state is not State.DISCONNECTED:
+            key = "status.replay"
+            if self._recording:
+                values["time"] = describe_time(self._recording)
+                values["source"] = describe_connection(self._recording, self._translate)
+            else:
+                key = "status.replay_opening"
+        text = self._translate(key, **values)
         self.status.setText(f"{SYMBOLS[self.state]}  {text}")
         self.connect_button.setText(self._translate(ACTIONS[self.state]))
         self.connect_button.setEnabled(
@@ -226,7 +281,8 @@ class MainWindow(QMainWindow):
         self.demo_button.setVisible(self.state is State.DISCONNECTED)
         if self._problem:
             key, address = self._problem
-            self.problem.setText("⚠  " + self._translate(key, address=address))
+            mark = "REPLAY: " if self._source is Source.REPLAY else ""
+            self.problem.setText(f"⚠  {mark}{self._translate(key, address=address)}")
         self.problem.setVisible(self._problem is not None)
 
     def _apply_settings(self) -> None:
@@ -244,9 +300,10 @@ class MainWindow(QMainWindow):
         assert isinstance(application, QApplication)
         apply_theme(application, self._settings.theme)
         self.setWindowTitle(self._translate("app.name"))
-        for row, key in enumerate(("nav.codes", "nav.update", "nav.settings")):
+        for row, key in enumerate(("nav.codes", "nav.logs", "nav.update", "nav.settings")):
             self.navigation.item(row).setText(self._translate(key))
         self.codes_page.retranslate()
+        self.logs_page.retranslate()
         self.update_page.retranslate()
         self.settings_page.retranslate()
         self._show_state()
