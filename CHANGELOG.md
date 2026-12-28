@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.3.0 (not released)
+## 0.3.4 (2026-12-28)
+
+- The first version published on GitHub. Tests updating from there. Nothing else is new.
+
+## 0.3.0
 
 - Update from GitHub or from a file, for example on a USB drive. Only signed updates are accepted.
 - Go back to the previous version.
